@@ -1,2 +1,22 @@
 # RAG-against-the-machine
 Retrieval-Augmented Generation: ingest and index a codebase, retrieve the most relevant snippets for a question, hand them to a small local model to generate a grounded answer, and measure retrieval quality with recall@k.
+
+
+Resources
+https://en.wikipedia.org/wiki/Retrieval-augmented_generation general info
+
+https://www.youtube.com/watch?v=T-D1OfcDW1M very simple rag explanation
+https://www.ai-bites.net/tf-idf-and-bm25-for-rag-a-complete-guide/ simple formula explanation
+https://en.wikipedia.org/wiki/Okapi_BM25 contains formula improvements
+https://www.geeksforgeeks.org/python/how-to-calculate-cosine-similarity-in-python/  Cosine Similarity in Vectors
+https://www.geeksforgeeks.org/maths/dot-product/  Dot product calculation a . b = sum(ai * bi), angle between two vectors using dot product a . b = ||a|| * ||b|| * cos(Q)
+
+https://www.geeksforgeeks.org/compiler-design/abstract-syntax-tree-vs-parse-tree/
+https://www.geeksforgeeks.org/java/abstract-syntax-tree-ast-in-java/
+https://www.youtube.com/watch?v=2uBcjEecr38  Raciprocal Rank Fusion score normalization sum(1/k+ranks(d))
+https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion
+https://www.geeksforgeeks.org/python/python-fire-module/
+https://www.geeksforgeeks.org/python/md5-hash-python/
+https://www.geeksforgeeks.org/machine-learning/precision-and-recall-in-machine-learning/
+https://denim-bosworth-b13.notion.site/28_Recall-K-3d3e6e3c12ea80f18471e6a9fbd438ad
+
