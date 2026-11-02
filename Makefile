@@ -3,48 +3,79 @@
 # Cache routing (HF_HOME, UV_CACHE_DIR) is handled dynamically
 # via user dotfiles (.zshrc/.bashrc) to free up the system cache
 
-# Master external directory for all dependencies
-export EXTERNAL_DIR := ../External
+NAME	= RAG
+SHELL	= /bin/bash
 
-# Route vLLM and LLM downloads to a designated partition
-export HF_HOME := $(EXTERNAL_DIR)/hf_cache
+# Toolchain
+PYTHON	= uv run python
+FLAKE8	= uv run flake8
+MYPY	= uv run mypy
 
-#Route uv's package download cache dir (bypasses ~/.cache/uv/)
-export UV_CACHE_DIR := $(EXTERNAL_DIR)/uv_cache
+# Directories
+SRC_DIR	= src
 
-# 3. Create the virtual environment here
-export UV_PROJECT_ENVIRONMENT := $(EXTERNAL_DIR)/venv
+# Launching
+.PHONY: all
+all: run
 
-.PHONY: install run debug clean fclean lint lint-strict
-
+# Installation
+.PHONY: install
 install:
-	uv sync --all-groups
+		@if [[ ! -f .install_stamp || \
+		pyproject.toml -nt .install_stamp || \
+		uv.lock -nt .install_stamp ]]; then \
+		echo "Installing project dependencies using uv..."; \
+		uv sync --all-groups; \
+		touch .install_stamp; \
+	else \
+		echo "Nothing to do: everything is already setup."; \
+	fi
 
-run:
-	uv run python -m src
+# Execution
+.PHONY: run
+run: install
+	@echo "Running RAG CLI..."
+	$(PYTHON) -m $(SRC_DIR)
 
-debug:
-	uv run python -m pdb -m src
+# Debugging
+.PHONY: debug
+debug: install
+	@echo "Running RAG CLI in Debug Mode..."
+	$(PYTHON) -m pdb -m $(SRC_DIR)
 
+# Validation
+.PHONY: lint
+lint:
+	@echo "Running Flake8..."
+	$(FLAKE8) $(SRC_DIR)
+	@echo "Running MyPy..."
+	$(MYPY) $(SRC_DIR) \
+		--warn-return-any \
+		--warn-unused-ignores \
+		--ignore-missing-imports \
+		--disallow-untyped-defs \
+		--check-untyped-defs
+
+.PHONY: lint-strict
+lint-strict:
+	@echo "Running strict MyPy..."
+	$(FLAKE8) $(SRC_DIR)
+	$(MYPY) $(SRC_DIR) --strict
+
+# Cleanup
+.PHONY: clean
 clean:
+	@echo "Cleaning cache files..."
 	rm -rf .mypy_cache
 	rm -rf .pytest_cache
 	find . -type d -name "__pycache__" -exec rm -rf {} +
 	find . -type f -name "*.pyc" -delete
 
+.PHONY: fclean
 fclean: clean
-	rm -rf $(UV_PROJECT_ENVIRONMENT)
+	@echo "Performing deep clean..."
+	rm -rf .venv
+	rm -f .install_stamp
 
-# Linting
-lint:
-	uv run flake8 .
-	uv run mypy . \
-	--warn-return-any \
-	--warn-unused-ignores \
-	--ignore-missing-imports \
-	--disallow-untyped-defs \
-	--check-untyped-defs
-
-lint-strict:
-	uv run flake8 .
-	uv run mypy . --strict
+.PHONY: re
+re: fclean all
