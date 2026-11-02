@@ -1,8 +1,17 @@
 # RAG-against-the-machine
 Retrieval-Augmented Generation: ingest and index a codebase, retrieve the most relevant snippets for a question, hand them to a small local model to generate a grounded answer, and measure retrieval quality with recall@k.
 
+## Installation
+Before running 'make install', on a 42 Prague computer update terminal session cache path for storing the large dependencies there, instead of the central cache. Add these to your ~/.zshrc or ~/.bashrc:
 
-Resources
+vim ~/.zshrc or .bashrc
+
+export HF_HOME=/path/to/your/large/partition/hf_cache
+export UV_CACHE_DIR=/path/to/your/large/partition/uv_cache
+
+source ~/.bashrc or .zshrc
+
+## Resources
 https://en.wikipedia.org/wiki/Retrieval-augmented_generation general info
 
 https://www.youtube.com/watch?v=T-D1OfcDW1M very simple rag explanation
