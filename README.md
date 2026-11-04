@@ -1,6 +1,13 @@
 # RAG-against-the-machine
 Retrieval-Augmented Generation: ingest and index a codebase, retrieve the most relevant snippets for a question, hand them to a small local model to generate a grounded answer, and measure retrieval quality with recall@k.
 
+Imports used:
+json, hashlib, pathlib,
+
+Notes:
+Thanks to pathlib and Path objects, there is cross-platform compatibility: same code works on Windows, Linux, macOS.
+
+
 ## Installation
 Before running 'make install', on a 42 Prague computer update terminal session cache path for storing the large dependencies there, instead of the central cache. Add these to your ~/.zshrc or ~/.bashrc:
 
@@ -36,3 +43,6 @@ https://www.geeksforgeeks.org/python/md5-hash-python/
 https://www.geeksforgeeks.org/machine-learning/precision-and-recall-in-machine-learning/
 https://denim-bosworth-b13.notion.site/28_Recall-K-3d3e6e3c12ea80f18471e6a9fbd438ad
 
+https://www.w3schools.com/python/ref_module_hashlib.asp
+https://www.w3schools.com/python/ref_module_pathlib.asp
+https://www.geeksforgeeks.org/python/pathlib-module-in-python/

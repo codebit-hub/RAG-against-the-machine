@@ -1,8 +1,8 @@
 """
 Corpus file traversal and incremental indexing router.
-It filters out heavy binaries and unsupported files.
-It computes MD5 hashes of each file's contents.
-It compareds hashes to detect changes in the corpus.
+Filters out heavy binaries and unsupported files.
+Computes MD5 hashes of each file's contents.
+Compares hashes to detect changes in the corpus.
 """
 
 import hashlib
@@ -45,12 +45,12 @@ def load_index_state(state_path: Path) -> dict[str, str]:
     return {}
 
 
-def save_index_state(state_path: Path, state: dict[str, str]) -> None:
+def save_index_state(state_file: Path, state: dict[str, str]) -> None:
     """Save the current indexing state."""
 
-    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_file.parent.mkdir(parents=True, exist_ok=True)
 
-    with open(state_path, "w", encoding="utf-8") as f:
+    with open(state_file, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=4)
 
 
