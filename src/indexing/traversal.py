@@ -1,5 +1,5 @@
 """
-Corpus file traversal and incremental indexing router.
+Corpus file traversal and hashing.
 Filters out heavy binaries and unsupported files.
 Computes MD5 hashes of each file's contents.
 Compares hashes to detect changes in the corpus.
@@ -10,8 +10,7 @@ import json
 from pathlib import Path
 
 
-# Exlcude unsupported extensions to avoid parsing
-# large binaries, keeping ingestion under 5 min.
+# Exlcude unsupported extensions to avoid parsing large binaries.
 ALLOWED_EXTENSIONS: set[str] = {
     ".py", ".md", ".txt", ".rst",
     ".cpp", ".cc", ".cu", ".h",

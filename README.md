@@ -1,12 +1,6 @@
 # RAG-against-the-machine
 Retrieval-Augmented Generation: ingest and index a codebase, retrieve the most relevant snippets for a question, hand them to a small local model to generate a grounded answer, and measure retrieval quality with recall@k.
 
-Imports used:
-json, hashlib, pathlib,
-
-Notes:
-Thanks to pathlib and Path objects, there is cross-platform compatibility: same code works on Windows, Linux, macOS.
-
 
 ## Installation
 Before running 'make install', on a 42 Prague computer update terminal session cache path for storing the large dependencies there, instead of the central cache. Add these to your ~/.zshrc or ~/.bashrc:
@@ -21,6 +15,24 @@ To activate new cache settings, run:
 source ~/.bashrc or .zshrc
 
 
+## Implementation
+
+Tech stack:
+json, hashlib, pathlib, re,
+
+Notes:
+
+Step 1: Project Directory Setup & Makefile
+
+Step 2: Core Data Models (src/models.py)
+Definision of pydantic key models for data validation
+
+Step 3: Corpus Traversal Testing (traveral.py)
+Cross-platform compatibilty: Thanks to pathlib and Path objects, there is cross-platform compatibility: same code works on Windows, Linux, macOS.
+Incremental indexing: comparing hashes with a saved state, avoiding reduntant indenxing.
+Stable change detection: MD5 hashes catch edits, deletions and renamed content reliabily.
+
+Step 4: Syntax-Aware Chunking Strategies
 
 
 
@@ -46,3 +58,5 @@ https://denim-bosworth-b13.notion.site/28_Recall-K-3d3e6e3c12ea80f18471e6a9fbd43
 https://www.w3schools.com/python/ref_module_hashlib.asp
 https://www.w3schools.com/python/ref_module_pathlib.asp
 https://www.geeksforgeeks.org/python/pathlib-module-in-python/
+https://www.w3schools.com/python/ref_module_re.asp
+https://www.geeksforgeeks.org/python/re-finditer-in-python/
