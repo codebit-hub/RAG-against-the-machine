@@ -8,8 +8,8 @@ Before running 'make install', on a 42 Prague computer update terminal session c
 vim ~/.bashrc or .zshrc
 
 
-export HF_HOME=/path/to/your/large/partition/hf_cache
-export UV_CACHE_DIR=/path/to/your/large/partition/uv_cache
+export HF_HOME="/path/to/your/large/partition/hf_cache"
+export UV_CACHE_DIR="/path/to/your/large/partition/uv_cache"
 
 To activate new cache settings, run:
 source ~/.bashrc or .zshrc
@@ -32,10 +32,19 @@ Cross-platform compatibilty: Thanks to pathlib and Path objects, there is cross-
 Incremental indexing: comparing hashes with a saved state, avoiding reduntant indenxing.
 Stable change detection: MD5 hashes catch edits, deletions and renamed content reliabily.
 
-Step 4: Syntax-Aware Chunking Strategies
+Step 4: Syntax-aware chunking for corpus files
+    Validate params: max_size and overlap.
+    Split text into splits based on regex.
+    Chunking:
+    Cut up a large split into max_size chunks.
+    Accumulate smaller chunks up to max_size.
+    Roll back by overlap and start at lowest nearest split point.
 
-
-
+Step 5: Aggregator of input data for BM25 lexical indexing
+	Tokenizing words.
+		Replace all non-alphanums with spaces, splits up snake_case
+		Adds wall words to tokens, ensuring adding of lower-case camelcase
+		Detect camelCase in words and split them up and add them to tokens.
 
 ## Resources
 https://en.wikipedia.org/wiki/Retrieval-augmented_generation general info

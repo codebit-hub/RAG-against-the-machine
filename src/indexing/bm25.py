@@ -1,12 +1,14 @@
 """
-BM25 lexical indexing and code-aware tokenizer
+Aggregator of input data for BM25 lexical indexing
+    Performs code-aware tokenizing of input chunks
 """
 
+import re
 import json
 import math
-import re
 from pathlib import Path
-from typing import Any, cast
+# from typing import Any, cast
+from typing import Any
 
 
 def tokenize(text: str) -> list[str]:
@@ -15,7 +17,7 @@ def tokenize(text: str) -> list[str]:
     Maximizes exact-match recall for code identifiers.
     """
 
-    # Prevent Tokenization Asymentry: (OpenAI != openai) > open ai
+    # Prevent Tokenization Asymentry: OpenAI -> openai and open ai
     # Split on non-alphanum to get primary blocks
     blocks = re.sub(r"[^a-zA-Z0-9]", " ", text).split()
 
@@ -131,7 +133,8 @@ class BM25Index:
 
         with open(path, "r", encoding="utf-8") as f:
             # cast prevents mypy from complaining about unknown JSON types
-            data = cast(dict[str, Any], json.load(f))
+            # data = cast(dict[str, Any], json.load(f))
+            data: dict[str, Any] = json.load(f)
 
         index = cls()
         index.doc_lengths = data.get("doc_lengths", {})

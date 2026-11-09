@@ -1,8 +1,8 @@
 """
 Corpus file traversal and hashing.
-Filters out heavy binaries and unsupported files.
-Computes MD5 hashes of each file's contents.
-Compares hashes to detect changes in the corpus.
+    Filters out heavy binaries and unsupported files.
+    Computes MD5 hashes of each file's contents.
+    Compares hashes to detect changes in the corpus.
 """
 
 import hashlib

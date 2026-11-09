@@ -18,7 +18,7 @@ SRC_DIR	= src
 .PHONY: all
 all: run
 
-# Installation
+# Installation (-f: file, -nt: newer than)
 .PHONY: install
 install:
 		@if [[ ! -f .install_stamp || \
