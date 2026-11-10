@@ -4,6 +4,7 @@ Aggregator of input data for BM25 lexical indexing
 """
 
 import re
+import unicodedata
 import json
 import math
 from pathlib import Path
@@ -17,19 +18,32 @@ def tokenize(text: str) -> list[str]:
     Maximizes exact-match recall for code identifiers.
     """
 
+    # Normalize diacritics: café -> cafe
+    normalized = unicodedata.normalize("NFKD", text)
+    ascii_text = normalized.encode("ASCII", "ignore").decode("utf-8")
+
     # Prevent Tokenization Asymentry: OpenAI -> openai and open ai
-    # Split on non-alphanum to get primary blocks
-    blocks = re.sub(r"[^a-zA-Z0-9]", " ", text).split()
+    # Preserve alphanum and apostroph, replace rest with ' ', split()
+    blocks = re.sub(r"[^a-zA-Z0-9']", " ", ascii_text).split()
 
     tokens: list[str] = []
 
     for block in blocks:
-        # Add full block as it is with camelCase words
-        tokens.append(block.lower())
+        # Strip stray formatting apostrophes (py strings)
+        clean_block = block.strip("'").lower()
+        if not clean_block:
+            continue
 
-        # camelCase split:
+        # Add full block as it is with camelCase words
+        tokens.append(clean_block)
+
+        # Handle acronyms before camelCase (JSONParser)
+        spaced: str = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", block)
+
+        # camelCase split
         # Find aB matches groups in text and insert space in between
-        spaced: str = re.sub(r"([a-z])([A-Z])", r"\1 \2", block)
+        spaced: str = re.sub(r"([a-z])([A-Z])", r"\1 \2", spaced)
+
         sub_tokens = spaced.lower().split()
 
         # if the block contained camelCase, add those pieces
