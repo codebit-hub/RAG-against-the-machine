@@ -1,54 +1,65 @@
 """
 Aggregator of input data for BM25 lexical indexing
     Performs code-aware tokenizing of input chunks
+        Preserve all source text
+        Replace all text which is not (alphanums + apostrophes) by spaces
+        Remove formatting '' in strings
+
+
 """
 
-import re
+import regex as re
 import unicodedata
 import json
 import math
 from pathlib import Path
-# from typing import Any, cast
 from typing import Any
+
+
+def normalize_for_search(s: str) -> str:
+    """Diacritic folding strips accents and converts into lowercase."""
+
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+
+    return s.casefold()
 
 
 def tokenize(text: str) -> list[str]:
     """
-    Tokenizer. Splits camelCase, snake_case and non-alpha boundaries.
-    Maximizes exact-match recall for code identifiers.
+    Code-aware and multilingual tokenizer.
+    Splits identifiers and folds diacritics for robust exact-matching.
     """
 
-    # Normalize diacritics: café -> cafe
-    normalized = unicodedata.normalize("NFKD", text)
-    ascii_text = normalized.encode("ASCII", "ignore").decode("utf-8")
-
     # Prevent Tokenization Asymentry: OpenAI -> openai and open ai
+    # \w: (letter+numbers+_) OR _ replace by ' '
     # Preserve alphanum and apostroph, replace rest with ' ', split()
-    blocks = re.sub(r"[^a-zA-Z0-9']", " ", ascii_text).split()
+    blocks = re.sub(r"[^\w']|_", " ", text).split()
 
     tokens: list[str] = []
 
     for block in blocks:
-        # Strip stray formatting apostrophes (py strings)
-        clean_block = block.strip("'").lower()
-        if not clean_block:
+        # Strip beginning and ending string apostrophes ('key')
+        block = block.strip("'")
+        if not block:
             continue
 
         # Add full block as it is with camelCase words
-        tokens.append(clean_block)
+        tokens.append(normalize_for_search(block))
 
-        # Handle acronyms before camelCase (JSONParser)
-        spaced: str = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", block)
+        # Handle acronyms before camelCase (e.g., JSONПарсер -> JSON Парсер)
+        # \p{Lu} = Unicode Uppercase, \p{Ll} = Unicode Lowercase
+        spaced: str = re.sub(r"(\p{Lu}+)(\p{Lu}\p{Ll})", r"\1 \2", block)
 
-        # camelCase split
-        # Find aB matches groups in text and insert space in between
-        spaced: str = re.sub(r"([a-z])([A-Z])", r"\1 \2", spaced)
+        # camelCase split (e.g., мойДом -> мой Дом)
+        spaced: str = re.sub(r"(\p{Ll})(\p{Lu})", r"\1 \2", spaced)
 
-        sub_tokens = spaced.lower().split()
+        sub_tokens = spaced.split()
 
         # if the block contained camelCase, add those pieces
         if len(sub_tokens) > 1:
-            tokens.extend(sub_tokens)
+            for sub in sub_tokens:
+                tokens.append(normalize_for_search(sub))
 
     return tokens
 
@@ -170,6 +181,91 @@ def main() -> None:
     print(f"Tokens: {tokens}")
     if "compatible" in tokens and "server" in tokens:
         print("Success: snake_case and camelCase split.")
+
+    print("--- 1. Testing Tokenizer Comprehensively ---")
+    raw_code1 = ""
+    raw_code2 = "foo2bar"
+    raw_code3 = "myVariableName"
+    raw_code4 = "__snake_case____"
+    raw_code5 = "foo.bar/baz-dash+plus"
+    raw_code6 = "XMLHttpRequest"
+    raw_code7 = "JSONParser"
+    raw_code8 = "fooBARBaz"
+    raw_code9 = "can't"
+    raw_code10 = "naïve café"
+    raw_code11 = "version2Parser"
+    raw_code12 = "🙂 emoji"
+    raw_code13 = "téjčŠkodíář"
+
+    raw_code14 = ""
+    raw_code15 = "šúúú2kůň"
+    raw_code16 = "můjHezkýKůň"
+    raw_code17 = "__můj_kůň____"
+    raw_code18 = "mujkun.bar/můj-kůň+plus"
+    raw_code19 = "XMLHttpRequest"
+    raw_code20 = "JSONПарсер"
+    raw_code21 = "мойБАРБаз"
+    raw_code22 = "can't"
+    raw_code23 = "naïve café"
+    raw_code24 = "УжасMůjKůň"
+    raw_code25 = "🙂 emoji"
+    raw_code26 = "классныйДом_ГдеТвой_МОЙДом"
+
+    tokens1 = tokenize(raw_code1)
+    tokens2 = tokenize(raw_code2)
+    tokens3 = tokenize(raw_code3)
+    tokens4 = tokenize(raw_code4)
+    tokens5 = tokenize(raw_code5)
+    tokens6 = tokenize(raw_code6)
+    tokens7 = tokenize(raw_code7)
+    tokens8 = tokenize(raw_code8)
+    tokens9 = tokenize(raw_code9)
+    tokens10 = tokenize(raw_code10)
+    tokens11 = tokenize(raw_code11)
+    tokens12 = tokenize(raw_code12)
+    tokens13 = tokenize(raw_code13)
+
+    tokens14 = tokenize(raw_code14)
+    tokens15 = tokenize(raw_code15)
+    tokens16 = tokenize(raw_code16)
+    tokens17 = tokenize(raw_code17)
+    tokens18 = tokenize(raw_code18)
+    tokens19 = tokenize(raw_code19)
+    tokens20 = tokenize(raw_code20)
+    tokens21 = tokenize(raw_code21)
+    tokens22 = tokenize(raw_code22)
+    tokens23 = tokenize(raw_code23)
+    tokens24 = tokenize(raw_code24)
+    tokens25 = tokenize(raw_code25)
+    tokens26 = tokenize(raw_code26)
+
+    print(f"tokens1: {raw_code1} -> {tokens1}")
+    print(f"tokens2: {raw_code2} -> {tokens2}")
+    print(f"tokens3: {raw_code3} -> {tokens3}")
+    print(f"tokens4: {raw_code4} -> {tokens4}")
+    print(f"tokens5: {raw_code5} -> {tokens5}")
+    print(f"tokens6: {raw_code6} -> {tokens6}")
+    print(f"tokens7: {raw_code7} -> {tokens7}")
+    print(f"tokens8: {raw_code8} -> {tokens8}")
+    print(f"tokens9: {raw_code9} -> {tokens9}")
+    print(f"tokens10: {raw_code10} -> {tokens10}")
+    print(f"tokens11: {raw_code11} -> {tokens11}")
+    print(f"tokens12: {raw_code12} -> {tokens12}")
+    print(f"tokens13: {raw_code13} -> {tokens13}\n")
+
+    print(f"tokens14: {raw_code14} -> {tokens14}")
+    print(f"tokens15: {raw_code15} -> {tokens15}")
+    print(f"tokens16: {raw_code16} -> {tokens16}")
+    print(f"tokens17: {raw_code17} -> {tokens17}")
+    print(f"tokens18: {raw_code18} -> {tokens18}")
+    print(f"tokens19: {raw_code19} -> {tokens19}")
+    print(f"tokens20: {raw_code20} -> {tokens20}")
+    print(f"tokens21: {raw_code21} -> {tokens21}")
+    print(f"tokens22: {raw_code22} -> {tokens22}")
+    print(f"tokens23: {raw_code23} -> {tokens23}")
+    print(f"tokens24: {raw_code24} -> {tokens24}")
+    print(f"tokens25: {raw_code25} -> {tokens25}")
+    print(f"tokens26: {raw_code26} -> {tokens26}")
 
     print("--- 2. Testing BM25 ---")
 

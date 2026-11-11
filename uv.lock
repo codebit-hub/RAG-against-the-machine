@@ -1075,6 +1075,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fire" },
     { name = "pydantic" },
+    { name = "regex" },
     { name = "sentence-transformers" },
     { name = "torch" },
     { name = "tqdm" },
@@ -1091,6 +1092,7 @@ dev = [
 requires-dist = [
     { name = "fire", specifier = ">=0.7.1" },
     { name = "pydantic", specifier = ">=2.14.2" },
+    { name = "regex", specifier = ">=2026.9.29" },
     { name = "sentence-transformers", specifier = ">=6.2.0" },
     { name = "torch", specifier = ">=2.15.0" },
     { name = "tqdm", specifier = ">=4.70.1" },

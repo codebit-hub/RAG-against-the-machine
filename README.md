@@ -69,3 +69,4 @@ https://www.w3schools.com/python/ref_module_pathlib.asp
 https://www.geeksforgeeks.org/python/pathlib-module-in-python/
 https://www.w3schools.com/python/ref_module_re.asp
 https://www.geeksforgeeks.org/python/re-finditer-in-python/
+https://www.geeksforgeeks.org/python/working-with-unicode-in-python/
