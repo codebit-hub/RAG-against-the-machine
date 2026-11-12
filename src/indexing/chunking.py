@@ -219,9 +219,10 @@ def main() -> None:
     print("--- Python Chunking Test ---")
 
     print("\n--- .txt / Fallback Chunking Test ---")
-    max_size: int = 200
+    max_size: int = 10
     overlap: int = 0
     txt_chunks = chunk_fallback(txt_text, max_size, overlap)
+    print(f"txt_chunks: {txt_chunks}")
     print(f"max_size={max_size}, overlap={overlap}")
     print("chunks:")
     for i, (start, end) in enumerate(txt_chunks):
@@ -229,9 +230,10 @@ def main() -> None:
         print(f"Chunk {i + 1} [{start}:{end}]: {snippet}")
 
     print("\n--- .py / Python Chunking Test ---")
-    max_size = 200
+    max_size = 10
     overlap = 0
     py_chunks = chunk_python(py_text, max_size, overlap)
+    print(f"py_chunks: {py_chunks}")
     print(f"max_size={max_size}, overlap={overlap}")
     print("chunks:")
     for i, (start, end) in enumerate(py_chunks):
@@ -239,9 +241,10 @@ def main() -> None:
         print(f"Chunk {i + 1} [{start}:{end}]: {snippet}")
 
     print("\n--- Markdown Chunking Test ---")
-    max_size = 200
+    max_size = 10
     overlap = 0
     md_chunks = chunk_markdown(md_text, max_size, overlap)
+    print(f"md_chunks: {md_chunks}")
     print(f"max_size={max_size}, overlap={overlap}")
     print("chunks:")
     for i, (start, end) in enumerate(md_chunks):
@@ -249,9 +252,10 @@ def main() -> None:
         print(f"Chunk {i + 1} [{start}:{end}]: {snippet}")
 
     print("\n--- C++ / Fallback Chunking Test ---")
-    max_size = 200
+    max_size = 10
     overlap = 0
     c_chunks = chunk_fallback(c_text, max_size, overlap)
+    print(f"c_chunks: {c_chunks}")
     print(f"max_size={max_size}, overlap={overlap}")
     print("chunks:")
     for i, (start, end) in enumerate(c_chunks):
