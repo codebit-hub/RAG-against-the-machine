@@ -1,0 +1,218 @@
+"""
+Internal Document Frequency calculation for each tokenized term:
+    Initiates data aggregation dicts
+    def add_chunk():
+        Receives chunk
+        Collects chunk_metadata
+        Tokenizes text
+        Collects token lengths into doc_lengths
+        Store into inverted_index under token, chunk_1: frequency
+    def build(): IDF
+        Calculate avegl
+            total_len: Count total number of all tokens
+            num_docs: Count total number of docs
+            Divide total_len/num_docs
+    def save(): Serialization
+        Check the writing directory exists
+        Aggregate all inputs into 'data' dict
+        Dump 'data' into the path
+    @classmethod
+    def load():
+        Reads from JSON file
+        Creates BM25Index instance and assigns to its dicts
+            data from loaded JSON
+"""
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+from src.indexing.tokenizer import tokenize
+
+
+class BM25Index:
+    """
+    Inverted index based on Okapi BM25 ranking function.
+    Maintains token frequencies and maps them to chunk metadata.
+    """
+
+    def __init__(self) -> None:
+        """Initiates BM25 data aggrigation dicts """
+
+        # chunk_id: number of tokens in that chunk
+        self.doc_lengths: dict[str, int] = {}
+
+        # 'token': {chunk_1: count}
+        self.inverted_index: dict[str, dict[str, int]] = {}
+
+        # Inverse Document Freqency (IDF) score
+        # 'chunk_1': float
+        self.idf: dict[str, float] = {}
+
+        # MinimalSource metadata for retrieval
+        # 'chunk_1': {'file_path': 'file_path', 'first_idx': 0}
+        self.chunk_metadata: dict[str, dict[str, str | int]] = {}
+
+        # Average document length across the entire corpus
+        self.avgdl: float = 0.0
+
+    def add_chunk(
+        self,
+        chunk_id: str,
+        text: str,
+        start_idx: int,
+        end_idx: int,
+        file_path: str
+    ) -> None:
+        """Processes a chunk and adds its tokens to inverted index."""
+
+        self.chunk_metadata[chunk_id] = {
+            "first_character_index": start_idx,
+            "last_character_index": end_idx,
+            "file_path": file_path
+        }
+
+        tokens = tokenize(text)
+        self.doc_lengths[chunk_id] = len(tokens)
+
+        for token in tokens:
+            if token not in self.inverted_index:
+                self.inverted_index[token] = {}
+            if chunk_id not in self.inverted_index[token]:
+                self.inverted_index[token][chunk_id] = 0
+            self.inverted_index[token][chunk_id] += 1
+
+    def build_IDF(self) -> None:
+        """Calculates IDF for all tokens."""
+
+        # Calculate avgdl
+        total_len = sum(self.doc_lengths.values())
+
+        num_docs = len(self.doc_lengths)
+
+        if num_docs == 0:
+            return
+
+        self.avgdl = total_len / num_docs
+
+        # Count found chunks with the term and calculate IDF
+        for term, docs in self.inverted_index.items():
+            doc_freq = len(docs)
+            # print(f"term {term} and doc_freq: {doc_freq}")
+
+            # BM25 IDF
+            # Add 1.0 ensures IDF is never negative for common words
+            numerator = num_docs - doc_freq + 0.5
+            denominator = doc_freq + 0.5
+            idf_val = math.log(1.0 + numerator / denominator)
+
+            self.idf[term] = idf_val
+
+    def save(self, path: Path) -> None:
+        """Serialize the index to a JSON file."""
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+        data = {
+            "doc_lengths": self.doc_lengths,
+            "inverted_index": self.inverted_index,
+            "chunk_metadata": self.chunk_metadata,
+            "idf": self.idf,
+            "avgdl": self.avgdl,
+        }
+
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=4)
+
+    @classmethod
+    def load(cls, path: Path) -> "BM25Index":
+        """Deserialize and reconstruct index from JSON file."""
+
+        with open(path, "r", encoding="utf-8") as f:
+            # cast prevents mypy from complaining about unknown JSON types
+            # data = cast(dict[str, Any], json.load(f))
+            data: dict[str, Any] = json.load(f)
+
+        index = cls()
+        index.doc_lengths = data.get("doc_lengths", {})
+        index.inverted_index = data.get("inverted_index", {})
+        index.chunk_metadata = data.get("chunk_metadata", {})
+        index.idf = data.get("idf", {})
+        index.avgdl = data.get("avgdl", 0.0)
+
+        return index
+
+
+def main() -> None:
+    """IDF Testing"""
+
+    print("--- Testing IDF ---")
+
+    index = BM25Index()
+
+    # Simulate adding chunks
+    index.add_chunk(
+        chunk_id="chunk_1",
+        text="apple OpenAI compatible server logic.",
+        start_idx=0,
+        end_idx=30,
+        file_path="src/openai.py"
+    )
+
+    index.add_chunk(
+        chunk_id="chunk_2",
+        text="apple The server handles requests.",
+        start_idx=0,
+        end_idx=26,
+        file_path="src/server.py"
+    )
+
+    index.add_chunk(
+        chunk_id="chunk_3",
+        text="apple apple apple apple apple apple apple",
+        start_idx=0,
+        end_idx=17,
+        file_path="src/apple.py"
+    )
+
+    index.add_chunk(
+        chunk_id="chunk_4",
+        text="banana",
+        start_idx=0,
+        end_idx=17,
+        file_path="src/ananas.py"
+    )
+
+    index.add_chunk(
+        chunk_id="chunk_5",
+        text="fruit",
+        start_idx=0,
+        end_idx=9,
+        file_path="src/ananas.py"
+    )
+
+    index.build_IDF()
+
+    print(f"Average Doc Length: {index.avgdl}")
+    print(f"IDF for 'openai': {index.idf.get('openai', 0.0):.4f}")
+    print(f"IDF for 'server': {index.idf.get('server', 0.0):.4f}")
+    print(f"IDF for 'apple': {index.idf.get('apple', 0.0):.4f}")
+    print(f"IDF for 'banana': {index.idf.get('banana', 0.0):.4f}")
+    print("(Notice 'server' has a lower IDF because it appears in both)")
+
+    assert index.idf["apple"] < index.idf["banana"]
+
+    print("\n--- Testing Serialization ---")
+    test_path = Path("data/processed/test_index.json")
+    index.save(test_path)
+
+    loaded_index = BM25Index.load(test_path)
+    print(f"Loaded Average Doc Length: {loaded_index.avgdl}")
+
+    test_path.unlink()
+    test_path.parent.rmdir()
+
+
+if __name__ == "__main__":
+    main()

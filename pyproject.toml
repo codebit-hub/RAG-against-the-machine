@@ -28,4 +28,5 @@ build-backend = "uv_build"
 dev = [
     "flake8>=7.5.0",
     "mypy>=2.4.1",
+    "types-regex>=2026.11.9.20261110",
 ]

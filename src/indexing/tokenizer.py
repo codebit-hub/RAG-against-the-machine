@@ -1,0 +1,152 @@
+"""
+Tokenizer of chunks: splits up a chunk into search terms
+Performs code-aware tokenizing of input chunks:
+        Replace everything which is not (alphanums + apostrophes) by spaces
+        Remove closing apostrophes '.....' in strings
+        Append everything to tokens list
+        Split up: snake/camel cases and capitalized acronyms
+        Add split up sub-blocks to token list
+"""
+
+import regex as re
+import unicodedata
+
+
+def normalize_for_search(s: str) -> str:
+    """Diacritic folding strips accents and converts into lowercase."""
+
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+
+    return s.casefold()
+
+
+def tokenize(text: str) -> list[str]:
+    """
+    Code-aware and multilingual tokenizer.
+    Splits identifiers and folds diacritics for robust exact-matching.
+    """
+
+    # Prevent Tokenization Asymentry: OpenAI -> openai and open ai
+    # \w: (letter+numbers+_) OR _ replace by ' '
+    # Preserve alphanum and apostroph, replace rest with ' ', split()
+    blocks = re.sub(r"[^\w']|_", " ", text).split()
+
+    tokens: list[str] = []
+
+    for block in blocks:
+        # Strip beginning and ending string apostrophes ('key')
+        block = block.strip("'")
+        if not block:
+            continue
+
+        # Add full block as it is with camelCase words
+        tokens.append(normalize_for_search(block))
+
+        # Handle acronyms in camelCase (e.g., JSONParser -> json parser)
+        # \p{Lu} = Unicode Uppercase, \p{Ll} = Unicode Lowercase
+        spaced = re.sub(r"(\p{Lu}+)(\p{Lu}\p{Ll})", r"\1 \2", block)
+
+        # camelCase split (e.g., myFile -> my file)
+        spaced = re.sub(r"(\p{Ll})(\p{Lu})", r"\1 \2", spaced)
+
+        sub_tokens = spaced.split()
+
+        # if the block contained camelCase, add those pieces
+        if len(sub_tokens) > 1:
+            for sub in sub_tokens:
+                tokens.append(normalize_for_search(sub))
+
+    return tokens
+
+
+def main() -> None:
+
+    print("--- 1. Testing Code-Aware Tokenizer  ---")
+    raw_code1 = ""
+    raw_code2 = "foo2bar"
+    raw_code3 = "myVariableName"
+    raw_code4 = "__snake_case____"
+    raw_code5 = "foo.bar/baz-dash+plus"
+    raw_code6 = "XMLHttpRequest"
+    raw_code7 = "JSONParser"
+    raw_code8 = "fooBARBaz"
+    raw_code9 = "can't"
+    raw_code10 = "naïve café"
+    raw_code11 = "version2Parser"
+    raw_code12 = "🙂 emoji"
+    raw_code13 = "téjčŠkodíář"
+
+    raw_code14 = ""
+    raw_code15 = "šúúú2kůň"
+    raw_code16 = "můjHezkýKůň"
+    raw_code17 = "__můj_kůň____"
+    raw_code18 = "mujkun.bar/můj-kůň+plus"
+    raw_code19 = "XMLHttpRequest"
+    raw_code20 = "JSONПарсер"
+    raw_code21 = "мойБАРБаз"
+    raw_code22 = "can't"
+    raw_code23 = "naïve café"
+    raw_code24 = "УжасMůjKůň"
+    raw_code25 = "🙂 emoji"
+    raw_code26 = "ГдеТвой_МОЙДом"
+
+    tokens1 = tokenize(raw_code1)
+    tokens2 = tokenize(raw_code2)
+    tokens3 = tokenize(raw_code3)
+    tokens4 = tokenize(raw_code4)
+    tokens5 = tokenize(raw_code5)
+    tokens6 = tokenize(raw_code6)
+    tokens7 = tokenize(raw_code7)
+    tokens8 = tokenize(raw_code8)
+    tokens9 = tokenize(raw_code9)
+    tokens10 = tokenize(raw_code10)
+    tokens11 = tokenize(raw_code11)
+    tokens12 = tokenize(raw_code12)
+    tokens13 = tokenize(raw_code13)
+
+    tokens14 = tokenize(raw_code14)
+    tokens15 = tokenize(raw_code15)
+    tokens16 = tokenize(raw_code16)
+    tokens17 = tokenize(raw_code17)
+    tokens18 = tokenize(raw_code18)
+    tokens19 = tokenize(raw_code19)
+    tokens20 = tokenize(raw_code20)
+    tokens21 = tokenize(raw_code21)
+    tokens22 = tokenize(raw_code22)
+    tokens23 = tokenize(raw_code23)
+    tokens24 = tokenize(raw_code24)
+    tokens25 = tokenize(raw_code25)
+    tokens26 = tokenize(raw_code26)
+
+    print(f"tokens1: {raw_code1} -> {tokens1}")
+    print(f"tokens2: {raw_code2} -> {tokens2}")
+    print(f"tokens3: {raw_code3} -> {tokens3}")
+    print(f"tokens4: {raw_code4} -> {tokens4}")
+    print(f"tokens5: {raw_code5} -> {tokens5}")
+    print(f"tokens6: {raw_code6} -> {tokens6}")
+    print(f"tokens7: {raw_code7} -> {tokens7}")
+    print(f"tokens8: {raw_code8} -> {tokens8}")
+    print(f"tokens9: {raw_code9} -> {tokens9}")
+    print(f"tokens10: {raw_code10} -> {tokens10}")
+    print(f"tokens11: {raw_code11} -> {tokens11}")
+    print(f"tokens12: {raw_code12} -> {tokens12}")
+    print(f"tokens13: {raw_code13} -> {tokens13}\n")
+
+    print(f"tokens14: {raw_code14} -> {tokens14}")
+    print(f"tokens15: {raw_code15} -> {tokens15}")
+    print(f"tokens16: {raw_code16} -> {tokens16}")
+    print(f"tokens17: {raw_code17} -> {tokens17}")
+    print(f"tokens18: {raw_code18} -> {tokens18}")
+    print(f"tokens19: {raw_code19} -> {tokens19}")
+    print(f"tokens20: {raw_code20} -> {tokens20}")
+    print(f"tokens21: {raw_code21} -> {tokens21}")
+    print(f"tokens22: {raw_code22} -> {tokens22}")
+    print(f"tokens23: {raw_code23} -> {tokens23}")
+    print(f"tokens24: {raw_code24} -> {tokens24}")
+    print(f"tokens25: {raw_code25} -> {tokens25}")
+    print(f"tokens26: {raw_code26} -> {tokens26}")
+
+
+if __name__ == "__main__":
+    main()
