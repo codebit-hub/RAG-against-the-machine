@@ -83,18 +83,18 @@ class BM25Index:
                 self.inverted_index[token][chunk_id] = 0
             self.inverted_index[token][chunk_id] += 1
 
-    def build_IDF(self) -> None:
+    def build(self) -> None:
         """Calculates IDF for all tokens."""
 
         # Calculate avgdl
         total_len = sum(self.doc_lengths.values())
 
         num_docs = len(self.doc_lengths)
-
         if num_docs == 0:
             return
 
-        self.avgdl = total_len / num_docs
+        # Clamps to 1 if corpus empty: division by 0
+        self.avgdl = max(total_len / num_docs, 1.0)
 
         # Count found chunks with the term and calculate IDF
         for term, docs in self.inverted_index.items():
@@ -122,8 +122,11 @@ class BM25Index:
             "avgdl": self.avgdl,
         }
 
-        with open(path, "w", encoding="utf-8") as f:
+        # Atomic Write Fix: Dump to a temporary file first, then overwrite
+        temp_path = path.with_suffix(".tmp")
+        with open(temp_path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=4)
+        temp_path.replace(path)
 
     @classmethod
     def load(cls, path: Path) -> "BM25Index":
@@ -192,7 +195,7 @@ def main() -> None:
         file_path="src/ananas.py"
     )
 
-    index.build_IDF()
+    index.build()
 
     print(f"Average Doc Length: {index.avgdl}")
     print(f"IDF for 'openai': {index.idf.get('openai', 0.0):.4f}")
