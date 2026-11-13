@@ -1,5 +1,10 @@
 """
 BM25 search execution and ranking engine.
+    Edge cases:
+    Corrupted index zero-division due to manual json tempering
+    k1 and b values validation
+    Index loading failers
+    
 """
 
 from pathlib import Path
