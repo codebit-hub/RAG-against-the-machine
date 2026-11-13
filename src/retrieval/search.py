@@ -4,13 +4,15 @@ BM25 search execution and ranking engine.
     Corrupted index zero-division due to manual json tempering
     k1 and b values validation
     Index loading failers
-    
+
 """
 
+import sys
+import json
 from pathlib import Path
 
 from src.indexing.tokenizer import tokenize
-from src.indexing.idf import BM25Index
+from src.indexing.idf import BM25Index, IndexCorruptionError
 
 
 def search_bm25(
@@ -23,6 +25,15 @@ def search_bm25(
     """Executes a BM25 query against loaded index."""
 
     query_tokens: list[str] = tokenize(query)
+    if not query_tokens:
+        return []
+    # Check: term saturation and doc length bounds
+    k1 = max(0.0, k1)
+    b = max(0.0, min(1.0, b))
+
+    # Check: protecting against JSON tempering
+    safe_avgdl = max(index.avgdl, 1.0)
+
     scores: dict[str, float] = {}
 
     for token in query_tokens:
@@ -33,11 +44,11 @@ def search_bm25(
         token_postings = index.inverted_index[token]
 
         for chunk_id, tf in token_postings.items():
-            doc_len = index.doc_lengths[chunk_id]
+            doc_len = index.doc_lengths.get(chunk_id, 1)
 
             # BM25 TF normalization match: saturation & length
             tf_numerator = tf * (k1 + 1.0)
-            length_penalty = 1.0 - b + b * (doc_len / index.avgdl)
+            length_penalty = 1.0 - b + b * (doc_len / safe_avgdl)
             tf_denominator = tf + k1 * length_penalty
 
             term_score = idf * (tf_numerator / tf_denominator)
@@ -58,13 +69,40 @@ def main() -> None:
 
     index_path = Path("data/processed/bm25_index.json")
 
-    if not index_path.exists():
-        print("Error: Index not found. Run indexer.py first.")
-        return
+    # Check: Safe JSON loading, catching I/O and parsing errors
+    try:
+        print(f"Loading index from {index_path}...")
+        index = BM25Index.load(index_path)
+        
+    except FileNotFoundError:
+        print(
+            f"Critical Error: Index not found at {index_path}.\n"
+            "Run src.indexing.indexer first",
+            file=sys.stderr
+        )
+        sys.exit(1)
 
-    print(f"Loading index from {index_path}...")
+    except json.JSONDecodeError as e:
+        print(
+            f"Critical Error: The file at '{index_path}' is not valid JSON."
+            f"Syntax error at Line {e.lineno}, Column {e.colno}).",
+            file=sys.stderr
+        )
+        sys.exit(1)
 
-    index = BM25Index.load(index_path)
+    except OSError as e:
+        # e.strerror translates OS failure (e.g., "Permission denied")
+        print(
+            f"Critical Error: I/O failure when reading '{index_path}'. "
+            f"({e.strerror})",
+            file=sys.stderr
+        )
+        sys.exit(1)
+
+    except IndexCorruptionError as e:
+        print(f"Critical Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
     print(f"Index loaded. Total chunks: {len(index.doc_lengths)}")
 
     # Test queries based on our mock data
@@ -83,10 +121,10 @@ def main() -> None:
             continue
 
         for rank, (chunk_id, score) in enumerate(results, 1):
-            metadata = index.chunk_metadata[chunk_id]
-            file_path = metadata["file_path"]
-            char_start = metadata["first_character_index"]
-            char_end = metadata["last_character_index"]
+            metadata = index.chunk_metadata.get(chunk_id, {})
+            file_path = metadata.get("file_path", "Unknown")
+            char_start = metadata.get("first_character_index", 0)
+            char_end = metadata.get("last_character_index", 0)
 
             print(
                 f"{rank}, "

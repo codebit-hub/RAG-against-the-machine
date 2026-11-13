@@ -27,8 +27,24 @@ import json
 import math
 from pathlib import Path
 from typing import Any
+from pydantic import BaseModel, ValidationError
 
 from src.indexing.tokenizer import tokenize
+
+
+class IndexSchema(BaseModel):
+    """Strict runtime validation of JSON index payload."""
+
+    doc_lengths: dict[str, int]
+    inverted_index: dict[str, dict[str, int]]
+    chunk_metadata: dict[str, dict[str, str | int]]
+    idf: dict[str, float]
+    avgdl: float
+
+
+class IndexCorruptionError(Exception):
+    """Custom exception raised when index JSON fails schema validation."""
+    pass
 
 
 class BM25Index:
@@ -135,14 +151,32 @@ class BM25Index:
         with open(path, "r", encoding="utf-8") as f:
             # cast prevents mypy from complaining about unknown JSON types
             # data = cast(dict[str, Any], json.load(f))
-            data: dict[str, Any] = json.load(f)
+            raw_data: dict[str, Any] = json.load(f)
+
+        # Type validation, raises ValidationError
+        try:
+            validated_data = IndexSchema(**raw_data)
+            
+        except ValidationError as err:
+            # Parse raw error list into readable diagnostics
+            error_details = []
+            for e in err.errors():
+                field_path = " -> ".join(str(loc) for loc in e["loc"])
+                error_details.append(f"- Field '{field_path}': {e['msg']}")
+            custom_msg = (
+                "The index file is structurally corrupted or outdated.\n"
+                "Validation failures:\n" + "\n".join(error_details)
+            )
+
+            # Raise our custom exception and swallow Pydantic traceback
+            raise IndexCorruptionError(custom_msg) from None
 
         index = cls()
-        index.doc_lengths = data.get("doc_lengths", {})
-        index.inverted_index = data.get("inverted_index", {})
-        index.chunk_metadata = data.get("chunk_metadata", {})
-        index.idf = data.get("idf", {})
-        index.avgdl = data.get("avgdl", 0.0)
+        index.doc_lengths = validated_data.doc_lengths
+        index.inverted_index = validated_data.inverted_index
+        index.chunk_metadata = validated_data.chunk_metadata
+        index.idf = validated_data.idf
+        index.avgdl = validated_data.avgdl
 
         return index
 
