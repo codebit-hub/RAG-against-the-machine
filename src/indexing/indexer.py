@@ -128,23 +128,24 @@ def main() -> None:
     print('\n----Run 2: Incremental Check (should be skippped) ---')
     build_index(test_repo, output_dir)
 
-    print("\n--- Run 3: Modifying a file ---")
-    py_file.write_text("def hello_world():\n    print('hi')", encoding="utf-8")
-    build_index(test_repo, output_dir)
+    # print("\n--- Run 3: Modifying a file ---")
+    # py_file.write_text(
+    #   "def hello_world():\n    print('hi')", encoding="utf-8"
+    # )
+    # build_index(test_repo, output_dir)
 
     # Cleanup
-    # Cleanup
-    py_file.unlink()
-    md_file.unlink()
-    test_repo.rmdir()
+    # py_file.unlink()
+    # md_file.unlink()
+    # test_repo.rmdir()
 
-    state_file = output_dir / "index_state.json"
-    if state_file.exists():
-        state_file.unlink()
+    # state_file = output_dir / "index_state.json"
+    # if state_file.exists():
+    #     state_file.unlink()
 
-    index_file = output_dir / "bm25_index.json"
-    if index_file.exists():
-        index_file.unlink()
+    # index_file = output_dir / "bm25_index.json"
+    # if index_file.exists():
+    #     index_file.unlink()
 
 
 if __name__ == "__main__":
