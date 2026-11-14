@@ -78,7 +78,7 @@ def get_files_to_process(
         # Store relative path as a string for JSON serialization
         rel_path = str(file_path.relative_to(raw_dir))
         current_state[rel_path] = file_hash
-        print(f"rel_path: {rel_path} and hash: {current_state[rel_path]}")
+        # print(f"rel_path: {rel_path} and hash: {current_state[rel_path]}")
 
         # if the file is new or modified, add it to the list
         if previous_state.get(rel_path) != file_hash:

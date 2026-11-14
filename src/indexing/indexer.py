@@ -104,7 +104,7 @@ def build_index(repo_path: Path, output_dir: Path) -> None:
     index.save(index_file)
     save_index_state(state_file, current_state)
 
-    print(f"Successfully indexed{len(current_state)} total files.")
+    print(f"Successfully indexed {len(current_state)} total files.")
 
 
 def main() -> None:

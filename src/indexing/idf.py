@@ -27,7 +27,7 @@ import json
 import math
 from pathlib import Path
 from typing import Any
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ValidationError, ConfigDict
 
 from src.indexing.tokenizer import tokenize
 
@@ -35,6 +35,7 @@ from src.indexing.tokenizer import tokenize
 class IndexSchema(BaseModel):
     """Strict runtime validation of JSON index payload."""
 
+    model_config = ConfigDict(extra="forbid")
     doc_lengths: dict[str, int]
     inverted_index: dict[str, dict[str, int]]
     chunk_metadata: dict[str, dict[str, str | int]]
@@ -156,13 +157,14 @@ class BM25Index:
         # Type validation, raises ValidationError
         try:
             validated_data = IndexSchema(**raw_data)
-            
+
         except ValidationError as err:
             # Parse raw error list into readable diagnostics
+            # print(f"err: {err}.\nerr.erros(): {err.errors()}")
             error_details = []
             for e in err.errors():
-                field_path = " -> ".join(str(loc) for loc in e["loc"])
-                error_details.append(f"- Field '{field_path}': {e['msg']}")
+                field_path = " -> ".join(str(key) for key in e["loc"])
+                error_details.append(f"- Field '{field_path}': {e['msg']}.")
             custom_msg = (
                 "The index file is structurally corrupted or outdated.\n"
                 "Validation failures:\n" + "\n".join(error_details)

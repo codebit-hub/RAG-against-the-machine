@@ -1,10 +1,23 @@
 """
 BM25 search execution and ranking engine.
+    Receives query and index.
+    Tokenizes query.
+    K1 saturation, b doc length, avgdl sanitation
+    Scoring for loop for each token:
+        Omit token not in inverted index - no match in corpus.
+        Get IDF score for token from idf[token].
+        For each chunk token is found in, compute token's BM25 contribution:
+            Get chunk length doc_len from doc_length[chunk_id].
+            Compute TF numerator and TF denominator & Length penalty
+            Compute BM25 = term_score = (IDF * TF numerator / TF denominator)
+            If a chunk not seen for this query, initialize it to 0 in scores.
+            Add token's contribution to that chunk's total in scores[chunk_id]
+        Sort scores reversely, in decending order
+        Return best top_k sorted scores ranked_results[:top_k]
     Edge cases:
     Corrupted index zero-division due to manual json tempering
     k1 and b values validation
     Index loading failers
-
 """
 
 import sys
@@ -24,9 +37,11 @@ def search_bm25(
 ) -> list[tuple[str, float]]:
     """Executes a BM25 query against loaded index."""
 
+    # Tokenize query
     query_tokens: list[str] = tokenize(query)
     if not query_tokens:
         return []
+
     # Check: term saturation and doc length bounds
     k1 = max(0.0, k1)
     b = max(0.0, min(1.0, b))
@@ -37,6 +52,7 @@ def search_bm25(
     scores: dict[str, float] = {}
 
     for token in query_tokens:
+        # Check: Omit terms that have zero matching in chunks
         if token not in index.inverted_index:
             continue
 
@@ -53,7 +69,8 @@ def search_bm25(
 
             term_score = idf * (tf_numerator / tf_denominator)
 
-            # Accumulate scores for multi-word queries
+            # Add the current token’s contribution
+            # to that chunk’s BM25 scores total
             if chunk_id not in scores:
                 scores[chunk_id] = 0.0
             scores[chunk_id] += term_score
@@ -73,7 +90,7 @@ def main() -> None:
     try:
         print(f"Loading index from {index_path}...")
         index = BM25Index.load(index_path)
-        
+
     except FileNotFoundError:
         print(
             f"Critical Error: Index not found at {index_path}.\n"
@@ -84,7 +101,7 @@ def main() -> None:
 
     except json.JSONDecodeError as e:
         print(
-            f"Critical Error: The file at '{index_path}' is not valid JSON."
+            f"Critical Error: The file at '{index_path}' is not valid JSON.\n"
             f"Syntax error at Line {e.lineno}, Column {e.colno}).",
             file=sys.stderr
         )
@@ -109,7 +126,12 @@ def main() -> None:
     queries = [
         "hello",
         "print",
-        "missing_term"
+        "tisk",
+        "печать",
+        "pony",
+        "cycling",
+        "like",
+        "test"
     ]
 
     for query in queries:
@@ -122,15 +144,22 @@ def main() -> None:
 
         for rank, (chunk_id, score) in enumerate(results, 1):
             metadata = index.chunk_metadata.get(chunk_id, {})
-            file_path = metadata.get("file_path", "Unknown")
-            char_start = metadata.get("first_character_index", 0)
-            char_end = metadata.get("last_character_index", 0)
+            file_path = str(metadata.get("file_path", "Unknown"))
+            char_start = int(metadata.get("first_character_index", 0))
+            char_end = int(metadata.get("last_character_index", 0))
+
+            test_path = Path("data/raw/test_repo")
+            source_file = test_path / file_path
+            source_text = source_file.read_text(errors='ignore')
+            raw_chunk = source_text[char_start:char_end + 1]
 
             print(
-                f"{rank}, "
-                f"[Score: {score:.4f}] "
-                f"{file_path} "
-                f"(Chars: {char_start}-{char_end})"
+                f"Rank: {rank} \n"
+                f"Score: {score:.4f} \n"
+                f"File: {file_path} \n"
+                f"Source file: {source_file} \n"
+                f"Chars: {char_start}-{char_end} \n"
+                f"Chunk: {repr(raw_chunk)}"
             )
 
 
