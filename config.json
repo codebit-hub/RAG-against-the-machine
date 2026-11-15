@@ -1,0 +1,41 @@
+
+
+corpus_path = data/raw/vllm-0.10.1
+state_path = data/processed/
+index_path = data/processed/
+output_path = data/output/
+answered_questions = data/datasets/AnsweredQuestions/
+unanswered_questions = data/datasets/UnansweredQuestions/
+
+src/indexing/traversal.py
+ALLOWED_EXTENSIONS = {
+    ".py",
+    ".md",
+    ".txt", ".rst",
+    ".cpp", ".cc", ".cu", ".h",
+    ".toml", ".yaml", ".json", ".sh"
+}
+
+
+src/indexing/chunking.py
+max_size = 2000
+overlap = 200
+src/generation/prompt.py
+max_context_chars = 12000
+
+
+src/indexing/tokenizer.py
+...
+
+src/indexing/idf.py
+...
+
+src/indexing/indexer.py
+...
+
+
+src/retrieval/search.py
+top_k = 5,
+k1 = 1.5,
+b = 0.75,
+

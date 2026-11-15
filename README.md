@@ -18,21 +18,29 @@ source ~/.bashrc or .zshrc
 ## Implementation
 
 Tech stack:
-json, hashlib, pathlib, re,
+sys, json, hashlib, pathlib, re, regex, math, pydantic, unicodedata
 
 Notes:
 
-Step 1: Project Directory Setup & Makefile
+Step 1:
+    Makefile
+    Project Directory Setup & Makefile
 
-Step 2: Core Data Models (src/models.py)
-Definision of pydantic key models for data validation
+Step 2:
+    src/models.py
+    Core Data Models
+    Definision of pydantic key models for data validation
 
-Step 3: Corpus Traversal Testing (traveral.py)
-Cross-platform compatibilty: Thanks to pathlib and Path objects, there is cross-platform compatibility: same code works on Windows, Linux, macOS.
-Incremental indexing: comparing hashes with a saved state, avoiding reduntant indenxing.
-Stable change detection: MD5 hashes catch edits, deletions and renamed content reliabily.
+Step 3:
+    src/indexing/traversal.py
+    Corpus Traversal Testing
+    Cross-platform compatibilty: Thanks to pathlib and Path objects, there is cross-platform compatibility: same code works on Windows, Linux, macOS.
+    Incremental indexing: comparing hashes with a saved state, avoiding reduntant indenxing.
+    Stable change detection: MD5 hashes catch edits, deletions and renamed content reliabily.
 
-Step 4: Syntax-aware chunking for corpus files
+Step 4:
+    src/indexing/chunking.py
+    Syntax-aware chunking for corpus files
     Validate params: max_size and overlap.
     Split text into splits based on regex.
     Chunking:
@@ -40,11 +48,105 @@ Step 4: Syntax-aware chunking for corpus files
     Accumulate smaller chunks up to max_size.
     Roll back by overlap and start at lowest nearest split point.
 
-Step 5: Aggregator of input data for BM25 lexical indexing
-	Tokenizing words.
-		Replace all non-alphanums with spaces, splits up snake_case
-		Adds wall words to tokens, ensuring adding of lower-case camelcase
-		Detect camelCase in words and split them up and add them to tokens.
+Step 5:
+    src/indexing/idf.py
+    Internal Document Frequency calculation for each tokenized term:
+    Initiates data aggregation dicts
+    def add_chunk():
+        Receives chunk
+        Collects chunk_metadata
+        Tokenizes text
+        Collects token lengths into doc_lengths
+        Store into inverted_index under token, chunk_1: frequency
+    def build(): IDF
+        Calculate avegl
+            total_len: Count total number of all tokens
+            num_docs: Count total number of docs
+            Divide total_len/num_docs
+    def save(): Serialization
+        Check the writing directory exists
+        Aggregate all inputs into 'data' dict
+        Dump 'data' into the path
+    @classmethod
+    def load():
+        Reads from JSON file
+        Creates BM25Index instance and assigns to its dicts
+            data from loaded JSON
+
+Step 6:
+    src/indexing/indexer.py
+    Orchestrates traversal, chunking and BM25 indexing.
+    Determines if the state of the corpuse has changed.
+    Reads changed files, chunks them, adds them to idf
+    Builds IDF scores.
+    Exports IDF scores and current state into state file.
+    Edge cases:
+        Aboring bm25_index.json by Crtl+C mid-air
+        Permission denied on json write out error
+        Deletion of indexed file: dict key mising error
+        Empty corpus avgdl error
+
+    src/retrieval/search.py
+    BM25 search execution and ranking engine.
+    Receives query and index.
+    Tokenizes query.
+    K1 saturation, b doc length, avgdl sanitation
+    Scoring for loop for each token:
+        Omit token not in inverted index - no match in corpus.
+        Get IDF score for token from idf[token].
+        For each chunk token is found in, compute token's BM25 contribution:
+            Get chunk length doc_len from doc_length[chunk_id].
+            Compute TF numerator and TF denominator & Length penalty
+            Compute BM25 = term_score = (IDF * TF numerator / TF denominator)
+            If a chunk not seen for this query, initialize it to 0 in scores.
+            Add token's contribution to that chunk's total in scores[chunk_id]
+        Sort scores reversely, in decending order
+        Return best top_k sorted scores ranked_results[:top_k]
+    Edge cases:
+    Corrupted index zero-division due to manual json tempering
+    k1 and b values validation
+    Index loading failers
+
+Step 7
+    Generation Phase: Orchestration LLM
+
+    Building the RAG Prompt
+        src/generation/prompts.py
+        Context Builder and System Prompt Formatter.
+        It fetches the raw text and joins it with the main prompt.
+        def build_context_string()
+            Gets from chunk's metadata, the file name and builds abs path
+            Reads the chunk's source text
+            Builds and returns context_blocks: \\nchunk's file_path and text
+        def format_rag_prompt()
+            Get's user question and system context.
+            Joins hardcoded system instructions with retrieved context.
+            Formats: role: system + sys + context, role: user + question
+        Checks:
+        Missing source file in corpus and ignores it from injection into prompt.
+        "Ghost edit": index outdated. The source file was modified: out of range.
+            Fix: skip stripped() and empty source files.
+        "Token Exhaustion: Context Window Overflow": context exceeds
+            LLM's max context range. This prompt will be rejected with error.
+            Fix: impose 12000 char max context range.
+        "Encoding Mutation": corrupted source file, e.g. txt > binary.
+            Fix: Skip unreadable file.
+        "Complete Context Collapse": fully corrupted search return - Ghost Edits.
+            Fix: Use safe fallback string to prevent hallucination.
+
+    Orchestration LLM
+
+
+
+
+
+
+
+
+
+
+
+
 
 ## Resources
 https://en.wikipedia.org/wiki/Retrieval-augmented_generation general info
