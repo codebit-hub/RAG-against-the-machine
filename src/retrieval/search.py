@@ -26,6 +26,7 @@ from pathlib import Path
 
 from src.indexing.tokenizer import tokenize
 from src.indexing.idf import BM25Index, IndexCorruptionError
+from src.indexing.indexer import build_index
 
 
 def search_bm25(
@@ -83,6 +84,15 @@ def search_bm25(
 
 def main() -> None:
     """Test retrieval engine against a mocked index."""
+
+    # Perform indexing of the test corpus
+    test_repo = Path("data/raw/test_repo")
+    test_repo.mkdir(parents=True, exist_ok=True)
+
+    output_dir = Path("data/processed")
+
+    print("---Run 1: Initial Indexing ---")
+    build_index(test_repo, output_dir)
 
     index_path = Path("data/processed/bm25_index.json")
 
