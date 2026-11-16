@@ -39,3 +39,86 @@ top_k = 5,
 k1 = 1.5,
 b = 0.75,
 
+
+src/generation/prompt.py
+max_context_chars: int = 12000
+
+
+src/generation/generator.py
+model_id = "Qwen/Qwen3-0.6B"
+device_map="auto",  # GPU or CPU for processing
+dtype="auto"        # numeric precision
+
+messages:
+[
+    {
+        'role': 'system',
+        'content': "You are an expert software engineering assistant.
+                    Your task is to answer the user's question based strictly and exclusively
+                    on the provided corpus context.
+                    \n\n
+                    Rules:
+                    \n
+                    1. If the answer is not contained in the context, say 'I cannot answer this
+                    based on the provided context.'
+                    \n
+                    2. Do not use outside knowledge or hallucinate file names.
+                    \n
+                    3. Cite the relevant files in your explanation.
+                    \n\n
+                    Context:
+                    \n
+                    --- File: main.py ---
+                    \n
+                    def hello_world():
+                    \n
+                        print('Hello from the context!')\n"
+    },
+    {
+        'role': 'user',
+        'content': 'What does the hello_world function do?'
+    }
+
+
+output:
+[
+    {
+        'generated_text':
+        [
+            {
+                'role': 'system',
+                'content': "You are an expert software engineering assistant. Your task is to answer
+                            the user's question based strictly and exclusively on the provided
+                            corpus context.\n\nRules:\n1. If the answer is not contained in the context,
+                            say 'I cannot answer this based on the provided context.'\n
+                            2. Do not use outside knowledge or hallucinate file names.\n
+                            3. Cite the relevant files in your explanation.\n\nContext:\n
+                            --- File: main.py ---\ndef hello_world():\n    print('Hello from the context!')\n"
+            },
+            {
+                'role': 'user',
+                'content': 'What does the hello_world function do?'
+            },
+            {
+                'role': 'assistant',
+                'content': "<think>\nOkay, let's see. The user is asking what the hello_world function does
+                            based on the provided context. The context given is the main.py file, which has
+                            a function called hello_world. \n\nLooking at the code, the function is defined
+                            as a simple print statement that outputs 'Hello from the context!'.
+                            The function name is hello_world, and it's in the main.py file. \n\n
+                            The user wants to know the purpose of this function. Since the function is
+                            just a print statement, its main functionality is to print a message.
+                            There's no other code inside the function, so it's straightforward. \n\n
+                            I need to make sure not to include any extra information or files beyond
+                            the context provided. The answer should be based solely on the given code.
+                            The user didn't mention any other files, so I don't need to reference any other
+                            files. \n\n
+                            So, the answer is that the hello_world function prints 'Hello from the context!'.
+                            I should cite the main.py file as per the instructions, but since the user's
+                            question is about the function's purpose, not the file, maybe just state
+                            the function's purpose without citing the file. Wait, the rules say to cite
+                            the relevant files. The context is main.py, but the question is"
+            }
+        ]
+    }
+]

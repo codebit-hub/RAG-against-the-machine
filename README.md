@@ -18,7 +18,7 @@ source ~/.bashrc or .zshrc
 ## Implementation
 
 Tech stack:
-sys, json, hashlib, pathlib, re, regex, math, pydantic, unicodedata
+sys, os, json, hashlib, pathlib, re, regex, math, pydantic, unicodedata, transformers
 
 Notes:
 
@@ -135,6 +135,22 @@ Step 7
             Fix: Use safe fallback string to prevent hallucination.
 
     Orchestration LLM
+        LLM initialization and response generation engine.
+            Retrieves HF_HOME path from os.environ and prints it out for validation.
+            Sets pipeline object API: task type, model, mapping, precision settings.
+                This instantiates pipline and loads chosen LLM model to preset path.
+            Formats a question + context into a prompt.
+            Asks LLM to generate answer.
+            Prints the final answer.
+            Edge cases:
+            "Depleted Token Budget due to Chain-of-Thought Leakage"
+                LLM hallucinated in loops, ran out of tokens, cut off answer.
+                Fix:
+                    Increase max_new_token to 512, allowing sufficient reasoning.
+                    Remove <think></think> tags by regex
+            "Chatting fillers" e.g. "Based on ....", do ...."
+                Fix: Extremely precise instructions.
+
 
 
 
@@ -172,3 +188,8 @@ https://www.geeksforgeeks.org/python/pathlib-module-in-python/
 https://www.w3schools.com/python/ref_module_re.asp
 https://www.geeksforgeeks.org/python/re-finditer-in-python/
 https://www.geeksforgeeks.org/python/working-with-unicode-in-python/
+
+https://huggingface.co/docs/transformers/main_classes/pipelines
+https://www.geeksforgeeks.org/deep-learning/transformers-pipeline/
+https://www.geeksforgeeks.org/python/progress-bars-in-python/
+
