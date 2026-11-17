@@ -1,124 +1,45 @@
+{
+    # RAG Pipeline Configuration File
+    // Supports comments starting with # or //
 
+    # 1. Default Paths (Fallback if not provided in CLI)
+    "default_corpus_path": "data/raw/vllm-0.10.1",
+    "default_index_dir": "data/processed/",
+    "default_datasets_dir": "data/datasets/",
 
-corpus_path = data/raw/vllm-0.10.1
-state_path = data/processed/
-index_path = data/processed/
-output_path = data/output/
-answered_questions = data/datasets/AnsweredQuestions/
-unanswered_questions = data/datasets/UnansweredQuestions/
+    # 2. File Traversal
+    // Only these extensions will be read. Others are skipped.
+    "allowed_extensions": [
+        ".py", ".md", ".txt", ".rst",
+        ".cpp", ".cc", ".cu", ".h",
+        ".toml", ".yaml", ".json", ".sh"
+    ],
 
-src/indexing/traversal.py
-ALLOWED_EXTENSIONS = {
-    ".py",
-    ".md",
-    ".txt", ".rst",
-    ".cpp", ".cc", ".cu", ".h",
-    ".toml", ".yaml", ".json", ".sh"
+    # 3. Chunking Configuration
+    // max_chunk_size must be > 0
+    // chunk_overlap must be < max_chunk_size
+    "default_max_chunk_size": 2000,
+    "chunk_overlap": 200,
+
+    # 4. Retrieval & BM25 Math
+    // default_top_k must be > 0
+    // bm25_k1: term saturation (usually 1.2 to 2.0, must be >= 0)
+    // bm25_b: length normalization (must be between 0.0 and 1.0)
+    "default_top_k": 5,
+    "bm25_k1": 1.5,
+    "bm25_b": 0.75,
+
+    # 5. LLM Generation
+    // model_id: connected LLMs
+    // max_context_chars prevents hitting token limits (approx 12000)
+    // max_new_tokens ensures CoT blocks aren't truncated (e.g., 512)
+    // temperature controls randomness (0.0 to 1.0)
+    // memory mapping (CPU/VCPU/auto): only auto
+    // dtype (precision): only auto
+    "model_id": "Qwen/Qwen3-0.6B",
+    "max_context_chars": 12000,
+    "max_new_tokens": 512,
+    "temperature": 0.1,
+    "device_map": "auto",
+    "dtype": "auto"
 }
-
-
-src/indexing/chunking.py
-max_size = 2000
-overlap = 200
-src/generation/prompt.py
-max_context_chars = 12000
-
-
-src/indexing/tokenizer.py
-...
-
-src/indexing/idf.py
-...
-
-src/indexing/indexer.py
-...
-
-
-src/retrieval/search.py
-top_k = 5,
-k1 = 1.5,
-b = 0.75,
-
-
-src/generation/prompt.py
-max_context_chars: int = 12000
-
-
-src/generation/generator.py
-model_id = "Qwen/Qwen3-0.6B"
-device_map="auto",  # GPU or CPU for processing
-dtype="auto"        # numeric precision
-
-messages:
-[
-    {
-        'role': 'system',
-        'content': "You are an expert software engineering assistant.
-                    Your task is to answer the user's question based strictly and exclusively
-                    on the provided corpus context.
-                    \n\n
-                    Rules:
-                    \n
-                    1. If the answer is not contained in the context, say 'I cannot answer this
-                    based on the provided context.'
-                    \n
-                    2. Do not use outside knowledge or hallucinate file names.
-                    \n
-                    3. Cite the relevant files in your explanation.
-                    \n\n
-                    Context:
-                    \n
-                    --- File: main.py ---
-                    \n
-                    def hello_world():
-                    \n
-                        print('Hello from the context!')\n"
-    },
-    {
-        'role': 'user',
-        'content': 'What does the hello_world function do?'
-    }
-
-
-output:
-[
-    {
-        'generated_text':
-        [
-            {
-                'role': 'system',
-                'content': "You are an expert software engineering assistant. Your task is to answer
-                            the user's question based strictly and exclusively on the provided
-                            corpus context.\n\nRules:\n1. If the answer is not contained in the context,
-                            say 'I cannot answer this based on the provided context.'\n
-                            2. Do not use outside knowledge or hallucinate file names.\n
-                            3. Cite the relevant files in your explanation.\n\nContext:\n
-                            --- File: main.py ---\ndef hello_world():\n    print('Hello from the context!')\n"
-            },
-            {
-                'role': 'user',
-                'content': 'What does the hello_world function do?'
-            },
-            {
-                'role': 'assistant',
-                'content': "<think>\nOkay, let's see. The user is asking what the hello_world function does
-                            based on the provided context. The context given is the main.py file, which has
-                            a function called hello_world. \n\nLooking at the code, the function is defined
-                            as a simple print statement that outputs 'Hello from the context!'.
-                            The function name is hello_world, and it's in the main.py file. \n\n
-                            The user wants to know the purpose of this function. Since the function is
-                            just a print statement, its main functionality is to print a message.
-                            There's no other code inside the function, so it's straightforward. \n\n
-                            I need to make sure not to include any extra information or files beyond
-                            the context provided. The answer should be based solely on the given code.
-                            The user didn't mention any other files, so I don't need to reference any other
-                            files. \n\n
-                            So, the answer is that the hello_world function prints 'Hello from the context!'.
-                            I should cite the main.py file as per the instructions, but since the user's
-                            question is about the function's purpose, not the file, maybe just state
-                            the function's purpose without citing the file. Wait, the rules say to cite
-                            the relevant files. The context is main.py, but the question is"
-            }
-        ]
-    }
-]
