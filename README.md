@@ -18,7 +18,7 @@ source ~/.bashrc or .zshrc
 ## Implementation
 
 Tech stack:
-sys, os, json, hashlib, pathlib, re, regex, math, pydantic, unicodedata, transformers
+sys, os, json, hashlib, pathlib, re, regex, math, pydantic, unicodedata, transformers, copy,
 
 Notes:
 
@@ -151,6 +151,27 @@ Step 7
             "Chatting fillers" e.g. "Based on ....", do ...."
                 Fix: Extremely precise instructions.
 
+Step 8 CLI Phase
+
+    config.json/config.py
+        Integration of default configuration architecture.
+            Central Configuration module for the RAG pipeline.
+            Loads, parses, and validates settings from config.json.
+            Enforces safe fallbacks for missing or invalid values.
+                Loads content from config.json.
+                Strips each line, ignores comments and appends line to raw_lines.
+                Joins all loaded lines into a joined str.
+                Sanitizes this joined str and removes duplicates.
+                Checks if joined str is a valid dict and applies values to _config dict.
+                Checks and apply float values where needed.
+                Reinitalizes _config with _defaults
+                Checks ints, floats, str values.
+
+    main.py
+        Python Fire Integration
+            text here
+            
+
 
 
 
@@ -192,4 +213,6 @@ https://www.geeksforgeeks.org/python/working-with-unicode-in-python/
 https://huggingface.co/docs/transformers/main_classes/pipelines
 https://www.geeksforgeeks.org/deep-learning/transformers-pipeline/
 https://www.geeksforgeeks.org/python/progress-bars-in-python/
+
+https://www.geeksforgeeks.org/python/copy-python-deep-copy-shallow-copy/
 

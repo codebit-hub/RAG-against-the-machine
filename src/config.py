@@ -2,6 +2,14 @@
 Central Configuration module for the RAG pipeline.
 Loads, parses, and validates settings from config.json.
 Enforces safe fallbacks for missing or invalid values.
+    Loads content from config.json.
+    Strips each line, ignores comments and appends line to raw_lines.
+    Joins all loaded lines into a joined str.
+    Sanitizes this joined str and removes duplicates.
+    Checks if joined str is a valid dict and applies values to _config dict.
+    Checks and apply float values where needed.
+    Reinitalizes _config with _defaults
+    Checks ints, floats, str values.
 """
 
 import json
@@ -47,21 +55,24 @@ class ConfigManager:
     ) -> dict[str, Any]:
         """Catches duplicate keys and clamps them."""
 
-        duplicates: dict[str, Any] = {}
+        merged: dict[str, Any] = {}
 
         for key, value in ordered_pairs:
-            if key in duplicates:
-                print(
-                    f"Warning: Found duplicate '{key}', Clamping.",
-                    file=sys.stderr
-                )
-                if key in self._defaults:
-                    duplicates[key] = self._defaults[key]
+            # Ignore any unknown key immeditately with warning
+            if key not in self._defaults:
+                self._warn(f"Ignoring unknown key '{key}'.")
+                continue
 
-            else:
-                duplicates[key] = value
+            # If duplicate is known key, replace it with a default value
+            if key in merged:
+                self._warn(
+                    f"Found duplicate '{key}'. Clamping to default.")
+                merged[key] = copy.deepcopy(self._defaults[key])
+                continue
 
-        return duplicates
+            merged[key] = value
+
+        return merged
 
     def load(self, filepath: str) -> None:
         """Loads config from JSON, supporting comments."""
@@ -73,143 +84,250 @@ class ConfigManager:
                 for line in file:
                     stripped = line.strip()
                     # Ignore comment lines
-                    if not (stripped.startswith('#')
-                            or stripped.startswith('"#')
-                            or stripped.startswith("'#")
-                            or stripped.startswith('//')
-                            or stripped.startswith('"//')
-                            or stripped.startswith("'//")):
+                    if not (
+                        stripped.startswith('#')
+                        or stripped.startswith('"#')
+                        or stripped.startswith("'#")
+                        or stripped.startswith('//')
+                        or stripped.startswith('"//')
+                        or stripped.startswith("'//")
+                    ):
                         raw_lines.append(line)
 
         except (FileNotFoundError, OSError) as err:
-            print(
-                f"Warning: Cannot read '{filepath}': {err}", file=sys.stderr
-            )
-            print(
-                "Notice: Proceeding with default settings.", file=sys.stderr
-            )
+            self._warn(f"Cannot read '{filepath}': {err}")
+            self._warn("Proceeding with default settings.")
+            self._config = copy.deepcopy(self._defaults)
             return
 
         try:
             params = "".join(raw_lines)
             data = json.loads(
-                params, object_pairs_hook=self._catch_duplic_keys
+                params,
+                object_pairs_hook=self._catch_duplic_keys
             )
 
             if not isinstance(data, dict):
-                print("Warning: JSON is not a dictionary.", file=sys.stderr)
-                print("Notice: Proceeding with defaults.", file=sys.stderr)
+                self._warn("JSON is not a dictionary.")
+                self._warn("Proceeding with default settings.")
+                self._config = copy.deepcopy(self._defaults)
                 return
 
         except json.JSONDecodeError as err:
-            print(f"Warning: JSON syntax error: {err}.", file=sys.stderr)
-            print("Notice: Proceeding with default settings.", file=sys.stderr)
+            self._warn(f"JSON syntax error: {err}")
+            self._warn("Proceeding with default settings.")
+            self._config = copy.deepcopy(self._defaults)
             return
 
         except Exception as err:
-            print(f"Warning: Unexpected error: {err}.", file=sys.stderr)
-            print("Notice: Proceeding with default settings.", file=sys.stderr)
+            self._warn(f"Unexpected error while parsing config: {err}")
+            self._warn("Proceeding with default settings.")
+            self._config = copy.deepcopy(self._defaults)
             return
 
         self._apply_data(data)
 
+    def _coerce_numeric(self, value: Any, expected_type: type) -> Any:
+        """Allow numeric coercion only where safe and intended."""
+
+        if (expected_type is float
+            and isinstance(value, int)
+            and not isinstance(value, bool)
+        ):
+            return float(value)
+
+    def _validate_allowed_extensions(self, value: Any) -> bool:
+        """Validate allowed_extensions as a list of non-empty strings."""
+
+        if not isinstance(value, list):
+            return False
+
+        if not value:
+            return False
+
+        for item in value:
+            if not isinstance(item, str) or not item.strip() or not item.startswith("."):
+                return False
+
+        return True
+
     def _apply_data(self, data: dict[str, Any]) -> None:
         """Validates parsed JSON data."""
 
+        # Reinitialization of safe defaults on every _config reload
+        self._config = copy.deepcopy(self._defaults)
+
         for key, default_val in self._defaults.items():
             if key not in data:
-                print(f"Warning: Missing key '{key}'. Using default.",
-                      file=sys.stderr)
+                self._warn(f"Missing key '{key}'. Using default.")
                 continue
 
             value = data[key]
             expected_type = type(default_val)
 
+             # Extra safety: ignore unknown keys from any source
+            if key not in self._defaults:
+                self._warn(f"Ignoring unknown key '{key}'.")
+                continue
+
+            # Type validation
             if (
                 not isinstance(value, expected_type)
                 or (expected_type is int and isinstance(value, bool))
                 or (expected_type is float and isinstance(value, bool))
             ):
+                coerced = self._coerce_numeric(value, expected_type)
                 # Allow implicit int to float conversion for math parameters
-                if expected_type is float and isinstance(value, int):
-                    value = float(value)
-                else:
-                    print(
-                        f"Warning: '{key}' needs "
-                        f"{expected_type.__name__}. "
-                        "Clamping.",
-                        file=sys.stderr
-                    )
+                if (
+                    not isinstance(coerced, expected_type)
+                    or (expected_type is int and isinstance(coerced, bool))
+                    or (expected_type is float and isinstance(coerced, bool))
+                ):
+                    self._warn(f"'{key}' has invalid type. Using default.")
                     continue
+                value = coerced
 
             # Apply specific boundary checks
-            if key == "default_corpus_path" and not value:
-                print("Warning: corpus path can't be empty. Clamping.",
-                      file=sys.stderr)
-                self._config[key] = self._defaults[key]
+            # Per-key validation
+            if key == "default_corpus_path":
+                if not isinstance(value, str) or not value.strip():
+                    self._warn("default_corpus_path cannot be empty. Using default.")
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = value.strip()
 
-            elif key == "default_index_dir" and not value:
-                print("Warning: index path can't be empty. Clamping.",
-                        file=sys.stderr)
-                self._config[key] = self._defaults[key]
+            elif key == "default_index_dir":
+                if not isinstance(value, str) or not value.strip():
+                    self._warn("default_index_dir cannot be empty. Using default.")
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = value.strip()
 
-            elif key == "default_datasets_dir" and not value:
-                print("Warning: default datasets path can't be empty. Clamping.",
-                        file=sys.stderr)
-                self._config[key] = self._defaults[key]
+            elif key == "default_datasets_dir":
+                if not isinstance(value, str) or not value.strip():
+                    self._warn("default_datasets_dir cannot be empty. Using default.")
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = value.strip()
 
-            elif key == "default_max_chunk_size" and value <= 0:
-                print("Warning: chunk size must be > 0. Clamping.",
-                        file=sys.stderr)
-                self._config[key] = self._defaults[key]
+            elif key == "allowed_extensions":
+                if not self._validate_allowed_extensions(value):
+                    self._warn("allowed_extensions is invalid. Using default.")
+                    self._config[key] = copy.deepcopy(self._defaults[key])
+                else:
+                    self._config[key] = list(dict.fromkeys(value))
 
-            elif key == "chunk_overlap":
-                if value < 0 or value >= self._config.get(
-                        "default_max_chunk_size", 2000):
-                    print("Warning: invalid overlap. Clamping to 0.",
-                            file=sys.stderr)
-                    self._config[key] = 0
+            elif key == "default_max_chunk_size":
+                if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                    self._warn("default_max_chunk_size must be > 0. Using default.")
+                    self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = value
 
-            elif key == "default_top_k" and value <= 0:
-                print("Warning: top_k must be > 0. Clamping.", file=sys.stderr)
-                self._config[key] = self._defaults[key]
+            elif key == "chunk_overlap":
+                max_chunk = self._config.get(
+                    "default_max_chunk_size", self._defaults["default_max_chunk_size"])
+                if not isinstance(value, int) or isinstance(value, bool):
+                    self._warn("chunk_overlap must be an integer. Using 0.")
+                    self._config[key] = 0
+                elif value < 0:
+                    self._warn("chunk_overlap must be >= 0. Using 0.")
+                    self._config[key] = 0
+                elif value >= max_chunk:
+                    self._warn(
+                        f"chunk_overlap must be < default_max_chunk_size ({max_chunk}). "
+                        f"Clamping to {max(max_chunk - 1, 0)}."
+                    )
+                    self._config[key] = max(max_chunk - 1, 0)
+                else:
+                    self._config[key] = value
 
-            elif key == "bm25_k1" and (value < 0.0 or value > 2.0):
-                print("Warning: bm25_k1 must be between 0 and 2. Clamping.",
-                      file=sys.stderr)
-                self._config[key] = self._defaults[key]
+            elif key == "default_top_k":
+                if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                    self._warn("default_top_k must be > 0. Using default.")
+                    self._config[key] = self._defaults[key]
+                elif value > 1000:
+                    self._warn("default_top_k is unusually high. Clamping to 1000.")
+                    self._config[key] = 1000
+                else:
+                    self._config[key] = value
 
-            elif key == "bm25_b" and not (0.0 <= value <= 1.0):
-                print("Warning: bm25_b must be between 0 and 1. Clamping.",
-                      file=sys.stderr)
-                self._config[key] = self._defaults[key]
+            elif key == "bm25_k1":
+                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                    self._warn("bm25_k1 must be numeric. Using default.")
+                    self._config[key] = self._defaults[key]
+                elif value < 0.0 or value > 3.0:
+                    self._warn("bm25_k1 must be between 0.0 and 3.0. Using default.")
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = float(value)
 
-            elif key == "model_id" and not value:
-                print("Warning: LLM name can't be empty. Clamping.",
-                        file=sys.stderr)
-                self._config[key] = self._defaults[key]
+            elif key == "bm25_b":
+                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                    self._warn("bm25_b must be numeric. Using default.")
+                    self._config[key] = self._defaults[key]
+                elif not (0.0 <= float(value) <= 1.0):
+                    self._warn("bm25_b must be between 0.0 and 1.0. Using default.")
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = float(value)
 
-            elif key == "max_context_chars" and value <= 0:
-                print("Warning: context limit must be > 0. Clamping.",
-                      file=sys.stderr)
-                self._config[key] = self._defaults[key]
+            elif key == "model_id":
+                if not isinstance(value, str) or not value.strip():
+                    self._warn("model_id cannot be empty. Using default.")
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = value.strip()
 
-            elif key == "temperature" and not (0.0 <= value <= 1.0):
-                print("Warning: temperature out of bounds. Clamping.",
-                      file=sys.stderr)
-                self._config[key] = self._defaults[key]
+            elif key == "max_context_chars":
+                if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                    self._warn("max_context_chars must be > 0. Using default.")
+                    self._config[key] = self._defaults[key]
+                elif value > 200000:
+                    self._warn("max_context_chars is unusually high. Clamping to 200000.")
+                    self._config[key] = 200000
+                else:
+                    self._config[key] = value
 
-            elif key == "device_map" and (not value or value != "auto"):
-                print("Warning: 'device_map' can be only 'auto'. Clamping.",
-                        file=sys.stderr)
-                self._config[key] = self._defaults[key]
+            elif key == "max_new_tokens":
+                if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                    self._warn("max_new_tokens must be > 0. Using default.")
+                    self._config[key] = self._defaults[key]
+                elif value > 8192:
+                    self._warn("max_new_tokens is unusually high. Clamping to 8192.")
+                    self._config[key] = 8192
+                else:
+                    self._config[key] = value
 
-            elif key == "dtype" and (not value or value != "auto"):
-                print("Warning: 'dtype' can be only 'auto'. Clamping.",
-                        file=sys.stderr)
-                self._config[key] = self._defaults[key]
+            elif key == "temperature":
+                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                    self._warn("temperature must be numeric. Using default.")
+                    self._config[key] = self._defaults[key]
+                elif not (0.0 <= float(value) <= 1.0):
+                    self._warn("temperature must be between 0.0 and 1.0. Using default.")
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = float(value)
+
+            elif key == "device_map":
+                if not isinstance(value, str) or not value.strip():
+                    self._warn("'device_map' cannot be empty. Using default.")
+                    self._config[key] = self._defaults[key]
+                elif value not in {"auto"}:
+                    self._warn("'device_map' can only be 'auto'. Using default.")
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = value
+
+            elif key == "dtype":
+                if not isinstance(value, str) or not value.strip():
+                    self._warn("'dtype' cannot be empty. Using default.")
+                    self._config[key] = self._defaults[key]
+                elif value not in {"auto"}:
+                    self._warn("'dtype' can only be 'auto'. Using default.")
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = value
 
             else:
                 self._config[key] = value
