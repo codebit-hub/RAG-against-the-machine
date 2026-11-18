@@ -179,6 +179,30 @@ def chunk_fallback(
     return chunks
 
 
+def chunk_text(
+        text: str,
+        ext: str,
+        max_size: int = 2000,
+        overlap: int = 200
+) -> list[tuple[int, int, str]]:
+    """Routes to main.py approprate syntax-aware chunker."""
+
+    if ext == ".py":
+        boundaries = chunk_python(text, max_size, overlap)
+    elif ext == ".md":
+        boundaries = chunk_markdown(text, max_size, overlap)
+    else:
+        boundaries = chunk_fallback(text, max_size, overlap)
+
+    # Extract text snippet for tokenizer called from main.py
+    chunks = []
+    for start, end in boundaries:
+        chunk_str = text[start:end + 1]
+        chunks.append((start, end, chunk_str))
+
+    return chunks
+
+
 def main() -> None:
     """Tests distinct chunking strategies."""
 

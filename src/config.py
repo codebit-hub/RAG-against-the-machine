@@ -130,7 +130,8 @@ class ConfigManager:
     def _coerce_numeric(self, value: Any, expected_type: type) -> Any:
         """Allow numeric coercion only where safe and intended."""
 
-        if (expected_type is float
+        if (
+            expected_type is float
             and isinstance(value, int)
             and not isinstance(value, bool)
         ):
@@ -146,7 +147,11 @@ class ConfigManager:
             return False
 
         for item in value:
-            if not isinstance(item, str) or not item.strip() or not item.startswith("."):
+            if (
+                not isinstance(item, str)
+                or not item.strip()
+                or not item.startswith(".")
+            ):
                 return False
 
         return True
@@ -165,7 +170,7 @@ class ConfigManager:
             value = data[key]
             expected_type = type(default_val)
 
-             # Extra safety: ignore unknown keys from any source
+            # Extra safety: ignore unknown keys from any source
             if key not in self._defaults:
                 self._warn(f"Ignoring unknown key '{key}'.")
                 continue
@@ -191,42 +196,57 @@ class ConfigManager:
             # Per-key validation
             if key == "default_corpus_path":
                 if not isinstance(value, str) or not value.strip():
-                    self._warn("default_corpus_path cannot be empty. Using default.")
+                    self._warn(
+                        "default_corpus_path cannot be empty. "
+                        "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = value.strip()
 
             elif key == "default_index_dir":
                 if not isinstance(value, str) or not value.strip():
-                    self._warn("default_index_dir cannot be empty. Using default.")
+                    self._warn(
+                        "default_index_dir cannot be empty. "
+                        "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = value.strip()
 
             elif key == "default_datasets_dir":
                 if not isinstance(value, str) or not value.strip():
-                    self._warn("default_datasets_dir cannot be empty. Using default.")
+                    self._warn(
+                        "default_datasets_dir cannot be empty. "
+                        "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = value.strip()
 
             elif key == "allowed_extensions":
                 if not self._validate_allowed_extensions(value):
-                    self._warn("allowed_extensions is invalid. Using default.")
+                    self._warn(
+                        "allowed_extensions is invalid. "
+                        "Clamping to default.")
                     self._config[key] = copy.deepcopy(self._defaults[key])
                 else:
                     self._config[key] = list(dict.fromkeys(value))
 
             elif key == "default_max_chunk_size":
-                if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-                    self._warn("default_max_chunk_size must be > 0. Using default.")
+                if (
+                    not isinstance(value, int)
+                    or isinstance(value, bool)
+                    or value <= 0
+                ):
+                    self._warn(
+                        "default_max_chunk_size must be > 0. "
+                        "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = value
 
             elif key == "chunk_overlap":
                 max_chunk = self._config.get(
-                    "default_max_chunk_size", self._defaults["default_max_chunk_size"])
+                    "default_max_chunk_size",
+                    self._defaults["default_max_chunk_size"])
                 if not isinstance(value, int) or isinstance(value, bool):
                     self._warn("chunk_overlap must be an integer. Using 0.")
                     self._config[key] = 0
@@ -235,7 +255,8 @@ class ConfigManager:
                     self._config[key] = 0
                 elif value >= max_chunk:
                     self._warn(
-                        f"chunk_overlap must be < default_max_chunk_size ({max_chunk}). "
+                        "chunk_overlap must be < "
+                        f"default_max_chunk_size ({max_chunk}). "
                         f"Clamping to {max(max_chunk - 1, 0)}."
                     )
                     self._config[key] = max(max_chunk - 1, 0)
@@ -243,31 +264,44 @@ class ConfigManager:
                     self._config[key] = value
 
             elif key == "default_top_k":
-                if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                if (
+                    not isinstance(value, int)
+                    or isinstance(value, bool)
+                    or value <= 0
+                ):
                     self._warn("default_top_k must be > 0. Using default.")
                     self._config[key] = self._defaults[key]
                 elif value > 1000:
-                    self._warn("default_top_k is unusually high. Clamping to 1000.")
+                    self._warn(
+                        "default_top_k is unusually high. Clamping to 1000.")
                     self._config[key] = 1000
                 else:
                     self._config[key] = value
 
             elif key == "bm25_k1":
-                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                if (
+                    not isinstance(value, (int, float))
+                    or isinstance(value, bool)
+                ):
                     self._warn("bm25_k1 must be numeric. Using default.")
                     self._config[key] = self._defaults[key]
                 elif value < 0.0 or value > 3.0:
-                    self._warn("bm25_k1 must be between 0.0 and 3.0. Using default.")
+                    self._warn(
+                        "bm25_k1 must be between 0.0 and 3.0. Using default.")
                     self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = float(value)
 
             elif key == "bm25_b":
-                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                if (
+                    not isinstance(value, (int, float))
+                    or isinstance(value, bool)
+                ):
                     self._warn("bm25_b must be numeric. Using default.")
                     self._config[key] = self._defaults[key]
                 elif not (0.0 <= float(value) <= 1.0):
-                    self._warn("bm25_b must be between 0.0 and 1.0. Using default.")
+                    self._warn(
+                        "bm25_b must be between 0.0 and 1.0. Using default.")
                     self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = float(value)
@@ -280,31 +314,49 @@ class ConfigManager:
                     self._config[key] = value.strip()
 
             elif key == "max_context_chars":
-                if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-                    self._warn("max_context_chars must be > 0. Using default.")
+                if (
+                    not isinstance(value, int)
+                    or isinstance(value, bool)
+                    or value <= 0
+                ):
+                    self._warn(
+                        "max_context_chars must be > 0. Using default.")
                     self._config[key] = self._defaults[key]
                 elif value > 200000:
-                    self._warn("max_context_chars is unusually high. Clamping to 200000.")
+                    self._warn(
+                        "max_context_chars is unusually high. "
+                        "Clamping to 200000.")
                     self._config[key] = 200000
                 else:
                     self._config[key] = value
 
             elif key == "max_new_tokens":
-                if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                if (
+                    not isinstance(value, int)
+                    or isinstance(value, bool)
+                    or value <= 0
+                ):
                     self._warn("max_new_tokens must be > 0. Using default.")
                     self._config[key] = self._defaults[key]
                 elif value > 8192:
-                    self._warn("max_new_tokens is unusually high. Clamping to 8192.")
+                    self._warn(
+                        "max_new_tokens is unusually high. Clamping to 8192.")
                     self._config[key] = 8192
                 else:
                     self._config[key] = value
 
             elif key == "temperature":
-                if not isinstance(value, (int, float)) or isinstance(value, bool):
-                    self._warn("temperature must be numeric. Using default.")
+                if (
+                    not isinstance(value, (int, float))
+                    or isinstance(value, bool)
+                ):
+                    self._warn("temperature must be numeric. "
+                               "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 elif not (0.0 <= float(value) <= 1.0):
-                    self._warn("temperature must be between 0.0 and 1.0. Using default.")
+                    self._warn(
+                        "temperature must be between 0.0 and 1.0. "
+                        "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = float(value)
@@ -314,7 +366,8 @@ class ConfigManager:
                     self._warn("'device_map' cannot be empty. Using default.")
                     self._config[key] = self._defaults[key]
                 elif value not in {"auto"}:
-                    self._warn("'device_map' can only be 'auto'. Using default.")
+                    self._warn(
+                        "'device_map' can only be 'auto'. Using default.")
                     self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = value

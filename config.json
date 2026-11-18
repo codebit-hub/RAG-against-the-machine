@@ -3,7 +3,8 @@
     // Supports comments starting with # or //
 
     # 1. Default Paths (Fallback if not provided in CLI)
-    "default_corpus_path": "data/raw/vllm-0.10.1",
+    # "default_corpus_path": "data/raw/vllm-0.10.1"
+    "default_corpus_path": "data/raw/test_repo",
     "default_index_dir": "data/processed/",
     "default_datasets_dir": "data/datasets/",
 
