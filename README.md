@@ -388,27 +388,37 @@ Step 8 CLI Phase
 
     Dataset Testing
 
-    $ uv run python -m src index
+uv run python -m src index
+
 Indexing 'data/raw/vllm-0.10.1' (max_chunk_size=2000)...
 Indexing Files: 100%|██████████████████████████| 2621/2621 [01:06<00:00, 39.59it/s]
 Calculating BM25/IDF statistics...
 Index successfully saved to 'data/processed/bm25_index.json'.
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset \
+
+
+uv run python -m src search_dataset \
   --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
   --k=10 \
   --save_directory=data/output/search_results/UnansweredQuestions
+
 Searching Dataset: 100%|█████████████████████████| 100/100 [00:02<00:00, 39.49it/s]
 Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_docs_public.json'.
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset \
+
+
+uv run python -m src search_dataset \
   --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
   --k=10 \
   --save_directory=data/output/search_results/UnansweredQuestions
+
 Searching Dataset: 100%|███████████████████████████| 99/99 [00:02<00:00, 34.08it/s]
 Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_code_public.json'.
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results \
+
+
+./moulinette-ubuntu evaluate_student_search_results \
   data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
   data/datasets/AnsweredQuestions/dataset_docs_public.json \
   --k=10 --max_context_length=2000
+
 Student data is valid: True
 Total number of questions: 100
 Total number of questions with sources: 100
@@ -422,10 +432,13 @@ Total number of questions with student sources: 100
 📈 Recall@5: 0.800 (80.0%)
 📈 Recall@10: 0.850 (85.0%)
 {'recall@1': 0.59, 'recall@3': 0.76, 'recall@5': 0.8, 'recall@10': 0.85}
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results \
+
+
+./moulinette-ubuntu evaluate_student_search_results \
   data/output/search_results/UnansweredQuestions/dataset_code_public.json \
   data/datasets/AnsweredQuestions/dataset_code_public.json \
   --k=10 --max_context_length=2000
+
 Student data is valid: True
 Total number of questions: 99
 Total number of questions with sources: 99
@@ -476,6 +489,9 @@ Saved student_search_results_and_answer to 'data/output/search_results_and_answe
 
 
 
+Issues:
+=Repeating indexing
+=Orphaned indexer and traversal
 
 
 

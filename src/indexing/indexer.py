@@ -1,5 +1,6 @@
 """
-Orchestrates traversal, chunking and BM25 indexing.
+OOrchestrates corpus traversal, syntax-aware chunking, tokenization,
+and incremental BM25/IDF indexing with separate progress bars.
     Determines if the state of the corpuse has changed.
     Reads changed files, chunks them, adds them to idf
     Builds IDF scores.
@@ -11,104 +12,170 @@ Orchestrates traversal, chunking and BM25 indexing.
         Empty corpus avgdl error
 """
 
-import sys
+import json
 from pathlib import Path
+from typing import Callable
 
-from src.indexing.traversal import get_files_to_process, save_index_state
-from src.indexing.chunking import (
-    chunk_python, chunk_markdown, chunk_fallback
+from tqdm import tqdm
+
+from src.indexing.chunking import chunk_text
+from src.indexing.idf import BM25Index, IndexCorruptionError
+from src.indexing.traversal import (
+    load_index_state,
+    save_index_state,
+    scan_corpus,
 )
-from src.indexing.idf import BM25Index
 
 
-def check_writable(output_dir: Path) -> None:
-    """Fail-fast: ensures valid output write permissions and space."""
-
-    output_dir.mkdir(parents=True, exist_ok=True)
-    test_file = output_dir / ".write_test"
-
+def check_writable(output_dir: Path, err_cls: type[Exception]) -> None:
+    """Fail-fast check ensuring output_dir is writable."""
     try:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        test_file = output_dir / ".write_test"
         test_file.touch()
         test_file.unlink()
     except OSError as err:
-        print("Crititcal Error: "
-              f"Cannot write to {output_dir}. {err}", file=sys.stderr)
-        sys.exit(1)
+        raise err_cls(
+            f"Cannot write to '{output_dir}': {err}."
+        ) from None
 
 
-def build_index(repo_path: Path, output_dir: Path) -> None:
+def _chunk_files(
+    files: list[tuple[Path, str]],
+    max_chunk_size: int,
+    overlap: int,
+) -> tuple[list[tuple[str, str, int, int, str]], int]:
+    """Read and chunk files with a dedicated file/s progress bar."""
+    pending_chunks: list[tuple[str, str, int, int, str]] = []
+    skipped = 0
+
+    for file_path, stored_path in tqdm(
+        files, desc="Chunking", unit="file"
+    ):
+        try:
+            text = file_path.read_text(encoding="utf-8")
+            chunks = chunk_text(
+                text, file_path.suffix.lower(), max_chunk_size, overlap
+            )
+            for start, end, chunk_str in chunks:
+                chunk_id = f"{stored_path}_{start}_{end}"
+                pending_chunks.append(
+                    (chunk_id, chunk_str, start, end, stored_path)
+                )
+        except (OSError, UnicodeDecodeError):
+            skipped += 1
+
+    return pending_chunks, skipped
+
+
+def build_index(
+    repo_path: Path,
+    output_dir: Path,
+    max_chunk_size: int = 2000,
+    overlap: int = 200,
+    allowed_exts: set[str] | None = None,
+    warn_fn: Callable[[str], None] | None = None,
+    err_cls: type[Exception] = RuntimeError,
+) -> None:
     """
-    Build BM25 index for the repository.
-    Use incremental traversal to skip unchanged files.
-    If file changes detected, rebuilds index from curr state.
+    Build or incrementally update the BM25 index for repo_path.
+    Displays separate tqdm bars for Chunking and Tokenizing.
     """
+    check_writable(output_dir, err_cls)
 
-    # Fail-fast check: output_dir write permission check
-    check_writable(output_dir)
-
-    # Output files
+    exts = allowed_exts or {
+        ".py", ".md", ".txt", ".rst", ".cpp", ".cc", ".cu", ".h",
+        ".toml", ".yaml", ".json", ".sh",
+    }
     state_file = output_dir / "index_state.json"
     index_file = output_dir / "bm25_index.json"
+    config_sig = f"{max_chunk_size}:{overlap}"
 
-    # Check for changes using MD5 hashing engine
-    files_to_process, current_state = get_files_to_process(
-        repo_path, state_file
+    previous_state = load_index_state(state_file)
+    all_files, changed_files, deleted_paths, current_state = scan_corpus(
+        repo_path, exts, previous_state
     )
 
-    if not files_to_process:
-        print("No files modified. Index is up to date.")
-        return
+    if not all_files:
+        raise err_cls("No valid files found to index.")
 
-    print(f"Detected {len(files_to_process)} changed file(s).")
-    print("Rebuilding index to ensure accurate IDF scores...")
+    can_increment = (
+        index_file.exists()
+        and previous_state.get("__chunk_config__") == config_sig
+    )
+    index: BM25Index | None = None
 
-    index = BM25Index()
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    # Iterate over all valid files in curr repo state
-    # Usage of list(current_state.keys()) removes unresolved deleted files
-    for rel_path_str in list(current_state.keys()):
-        abs_path = repo_path / rel_path_str
-
+    if can_increment:
+        if not changed_files and not deleted_paths:
+            print("No files modified. Index is up to date.")
+            return
         try:
-            text = abs_path.read_text(encoding="utf-8")
-        except Exception as err:
-            print(f"Warning: Could not read {rel_path_str}: {err}")
-            # Check: unreadable file is removed from indexing
-            del current_state[rel_path_str]
-            continue
+            index = BM25Index.load(index_file)
+        except (
+            OSError,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+            TypeError,
+            IndexCorruptionError,
+        ):
+            index = None
 
-        # Route to correct chunking strategy
-        if abs_path.suffix == ".py":
-            chunks = chunk_python(text)
-        elif abs_path.suffix == ".md":
-            chunks = chunk_markdown(text)
-        else:
-            chunks = chunk_fallback(text)
+    if index is not None:
+        for del_path in deleted_paths:
+            index.remove_file(del_path)
+        for _, stored_path in changed_files:
+            index.remove_file(stored_path)
+        files_to_chunk = changed_files
+    else:
+        index = BM25Index()
+        files_to_chunk = all_files
 
-        # Process chunks and add them to inverted index
-        for start_idx, end_idx in chunks:
-            # Create deterministic unique ID for a chunk
-            chunk_id = f"{rel_path_str}_{start_idx}_{end_idx}"
-            chunk_text = text[start_idx:end_idx + 1]
+    pending_chunks, skipped = _chunk_files(
+        files_to_chunk, max_chunk_size, overlap
+    )
+    if skipped and warn_fn is not None:
+        warn_fn(f"Skipped {skipped} unreadable or non-UTF-8 file(s).")
 
-            index.add_chunk(
-                chunk_id=chunk_id,
-                text=chunk_text,
-                start_idx=start_idx,
-                end_idx=end_idx,
-                file_path=rel_path_str
-            )
-    # Serialize to disk
+    for chunk_id, chunk_str, start, end, stored_path in tqdm(
+        pending_chunks, desc="Tokenizing", unit="chunk"
+    ):
+        index.add_chunk(chunk_id, chunk_str, start, end, stored_path)
+
+    if not index.doc_lengths:
+        raise err_cls("Indexing produced zero chunks. Nothing saved.")
+
     index.build()
-    index.save(index_file)
-    save_index_state(state_file, current_state)
+    current_state["__chunk_config__"] = config_sig
 
-    print(f"Successfully indexed {len(current_state)} total files.")
+    try:
+        index.save(index_file)
+        save_index_state(state_file, current_state)
+    except OSError as err:
+        raise err_cls(f"Failed to save index to '{index_file}': "
+                      f"{err}.") from None
+
+    print(
+        f"Ingestion complete! Indexed {len(index.doc_lengths)} "
+        f"chunks under {output_dir}"
+    )
 
 
 def main() -> None:
-    """Tests the orchistration pipeline."""
+    """Test incremental indexing on data/raw/test_repo."""
+    test_repo = Path("data/raw/test_repo")
+    output_dir = Path("data/processed")
+    if not test_repo.exists():
+        print(f"Directory '{test_repo}' not found.")
+        return
+    build_index(test_repo, output_dir, max_chunk_size=500, overlap=50)
+
+
+if __name__ == "__main__":
+    main()
+
+"""
+def main() -> None:
+    Tests the orchistration pipeline.
 
     # Setup a mock repository
     test_repo = Path("data/raw/test_repo")
@@ -150,3 +217,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+"""

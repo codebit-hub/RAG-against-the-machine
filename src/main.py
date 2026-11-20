@@ -49,16 +49,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import fire  # type: ignore
-from tqdm import tqdm  # type: ignore
+import fire
 
 from src.config import ConfigManager
 from src.dataset_runner import run_answer_dataset, run_search_dataset
 from src.generation.prompts import build_context_string, ContextBuildError
-from src.indexing.chunking import chunk_text
 from src.indexing.idf import BM25Index, IndexCorruptionError
 from src.indexing.tokenizer import tokenize
 from src.retrieval.search import search_bm25
+from src.indexing.indexer import build_index
 
 
 class CLIError(Exception):
@@ -203,7 +202,7 @@ class Fire_CLI:
         corpus_path: str | None = None,
         index_dir: str | None = None,
     ) -> None:
-        """Ingest corpus files and build the BM25 index."""
+        """Ingest corpus files and build or update the BM25 index."""
         chunk_size = self._validate_positive_int(
             max_chunk_size,
             int(self.cfg.get("default_max_chunk_size")),
@@ -232,63 +231,15 @@ class Fire_CLI:
                 f"Invalid index_dir '{target_index_dir}': {err}."
             ) from None
 
-        print(f"Indexing '{target_corpus}' (max_chunk_size={chunk_size})...")
-        bm25_index = BM25Index()
-
-        files = [f for f in target_corpus.rglob("*") if f.is_file()]
-        valid_files = [
-            f for f in files if f.suffix.lower() in self.allowed_exts
-        ]
-
-        if not valid_files:
-            raise CLIError("No valid files found to index.")
-
-        cwd_resolved = Path.cwd().resolve()
-        skipped_files = 0
-        for file_path in tqdm(valid_files, desc="Indexing Files"):
-            try:
-                text = file_path.read_text(encoding="utf-8")
-                chunks = chunk_text(
-                    text, file_path.suffix.lower(), chunk_size, overlap
-                )
-                # stored_path = file_path.as_posix()
-                file_resolved = file_path.resolve()
-                if file_resolved.is_relative_to(cwd_resolved):
-                    stored_path = file_resolved.relative_to(
-                        cwd_resolved
-                    ).as_posix()
-                else:
-                    stored_path = file_path.as_posix()
-
-                for start, end, chunk_str in chunks:
-                    chunk_id = f"{stored_path}_{start}_{end}"
-                    bm25_index.add_chunk(
-                        chunk_id, chunk_str, start, end, stored_path
-                    )
-
-            except (OSError, UnicodeDecodeError):
-                skipped_files += 1
-
-        if skipped_files:
-            self._warn(
-                f"Skipped {skipped_files} unreadable or non-UTF-8 file(s)."
-            )
-
-        if not bm25_index.doc_lengths:
-            raise CLIError("Indexing produced zero chunks. Nothing saved.")
-
-        print("Calculating BM25/IDF statistics...")
-        bm25_index.build()
-
-        out_path = target_index_dir / "bm25_index.json"
-        try:
-            bm25_index.save(out_path)
-        except OSError as err:
-            raise CLIError(
-                f"Failed to save index to '{out_path}': {err}."
-            ) from None
-
-        print(f"Index successfully saved to '{out_path}'.")
+        build_index(
+            repo_path=target_corpus,
+            output_dir=target_index_dir,
+            max_chunk_size=chunk_size,
+            overlap=overlap,
+            allowed_exts=self.allowed_exts,
+            warn_fn=self._warn,
+            err_cls=CLIError,
+        )
 
     def search(
         self,

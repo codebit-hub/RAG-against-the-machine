@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from pydantic import ValidationError
-from tqdm import tqdm  # type: ignore
+from tqdm import tqdm
 
 from src.config import ConfigManager
 from src.generation.prompts import build_context_string

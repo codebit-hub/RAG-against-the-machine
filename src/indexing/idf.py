@@ -100,8 +100,38 @@ class BM25Index:
                 self.inverted_index[token][chunk_id] = 0
             self.inverted_index[token][chunk_id] += 1
 
+    def remove_file(self, file_path: str) -> int:
+        """Remove all chunks belonging to file_path for incremental updates."""
+        stale_ids = [
+            cid
+            for cid, meta in self.chunk_metadata.items()
+            if meta.get("file_path") == file_path
+        ]
+        if not stale_ids:
+            return 0
+
+        stale_set = set(stale_ids)
+        for cid in stale_ids:
+            self.chunk_metadata.pop(cid, None)
+            self.doc_lengths.pop(cid, None)
+
+        empty_terms: list[str] = []
+        for term, postings in self.inverted_index.items():
+            for cid in stale_set:
+                postings.pop(cid, None)
+            if not postings:
+                empty_terms.append(term)
+
+        for term in empty_terms:
+            self.inverted_index.pop(term, None)
+
+        return len(stale_ids)
+
     def build(self) -> None:
         """Calculates IDF for all tokens."""
+
+        self.idf.clear()
+        total_len = sum(self.doc_lengths.values())
 
         # Calculate avgdl
         total_len = sum(self.doc_lengths.values())
