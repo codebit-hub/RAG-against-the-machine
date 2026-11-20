@@ -28,6 +28,7 @@ class ConfigManager:
             "default_corpus_path": "data/raw/vllm-0.10.1",
             "default_index_dir": "data/processed/",
             "default_datasets_dir": "data/datasets/",
+            "embed_model_name": "sentence-transformers/all-MiniLM-L6-v2",
             "allowed_extensions": [
                 ".py", ".md", ".txt", ".rst", ".cpp", ".cc", ".cu", ".h",
                 ".toml", ".yaml", ".json", ".sh"
@@ -197,7 +198,7 @@ class ConfigManager:
             if key == "default_corpus_path":
                 if not isinstance(value, str) or not value.strip():
                     self._warn(
-                        "default_corpus_path cannot be empty. "
+                        "'default_corpus_path' cannot be empty. "
                         "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 else:
@@ -206,7 +207,7 @@ class ConfigManager:
             elif key == "default_index_dir":
                 if not isinstance(value, str) or not value.strip():
                     self._warn(
-                        "default_index_dir cannot be empty. "
+                        "'default_index_dir' cannot be empty. "
                         "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 else:
@@ -215,7 +216,7 @@ class ConfigManager:
             elif key == "default_datasets_dir":
                 if not isinstance(value, str) or not value.strip():
                     self._warn(
-                        "default_datasets_dir cannot be empty. "
+                        "'default_datasets_dir' cannot be empty. "
                         "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 else:
@@ -224,7 +225,7 @@ class ConfigManager:
             elif key == "allowed_extensions":
                 if not self._validate_allowed_extensions(value):
                     self._warn(
-                        "allowed_extensions is invalid. "
+                        "'allowed_extensions' is invalid. "
                         "Clamping to default.")
                     self._config[key] = copy.deepcopy(self._defaults[key])
                 else:
@@ -237,7 +238,7 @@ class ConfigManager:
                     or value <= 0
                 ):
                     self._warn(
-                        "default_max_chunk_size must be > 0. "
+                        "'default_max_chunk_size' must be > 0. "
                         "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 else:
@@ -248,15 +249,15 @@ class ConfigManager:
                     "default_max_chunk_size",
                     self._defaults["default_max_chunk_size"])
                 if not isinstance(value, int) or isinstance(value, bool):
-                    self._warn("chunk_overlap must be an integer. Using 0.")
+                    self._warn("'chunk_overlap' must be an integer. Using 0.")
                     self._config[key] = 0
                 elif value < 0:
-                    self._warn("chunk_overlap must be >= 0. Using 0.")
+                    self._warn("'chunk_overlap' must be >= 0. Using 0.")
                     self._config[key] = 0
                 elif value >= max_chunk:
                     self._warn(
-                        "chunk_overlap must be < "
-                        f"default_max_chunk_size ({max_chunk}). "
+                        "'chunk_overlap' must be < "
+                        f"'default_max_chunk_size' ({max_chunk}). "
                         f"Clamping to {max(max_chunk - 1, 0)}."
                     )
                     self._config[key] = max(max_chunk - 1, 0)
@@ -273,7 +274,7 @@ class ConfigManager:
                     self._config[key] = self._defaults[key]
                 elif value > 1000:
                     self._warn(
-                        "default_top_k is unusually high. Clamping to 1000.")
+                        "'default_top_k' is unusually high. Clamping to 1000.")
                     self._config[key] = 1000
                 else:
                     self._config[key] = value
@@ -287,7 +288,8 @@ class ConfigManager:
                     self._config[key] = self._defaults[key]
                 elif value < 0.0 or value > 3.0:
                     self._warn(
-                        "bm25_k1 must be between 0.0 and 3.0. Using default.")
+                        "'bm25_k1' must be between 0.0 and 3.0. "
+                        "Using default.")
                     self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = float(value)
@@ -301,14 +303,23 @@ class ConfigManager:
                     self._config[key] = self._defaults[key]
                 elif not (0.0 <= float(value) <= 1.0):
                     self._warn(
-                        "bm25_b must be between 0.0 and 1.0. Using default.")
+                        "'bm25_b' must be between 0.0 and 1.0. "
+                        "Using default.")
                     self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = float(value)
 
             elif key == "model_id":
                 if not isinstance(value, str) or not value.strip():
-                    self._warn("model_id cannot be empty. Using default.")
+                    self._warn("'model_id' cannot be empty. Using default.")
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = value.strip()
+
+            elif key == "embed_model_name":
+                if not isinstance(value, str) or not value.strip():
+                    self._warn("'embed_model_name' cannot be empty. "
+                               "Using default.")
                     self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = value.strip()

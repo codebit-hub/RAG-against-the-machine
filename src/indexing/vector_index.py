@@ -13,8 +13,6 @@ import torch
 from tqdm import tqdm
 from transformers import AutoModel, AutoTokenizer
 
-DEFAULT_EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
-
 
 class VectorIndexError(Exception):
     """Raised when vector index files are missing or corrupted."""
@@ -25,7 +23,7 @@ class SemanticEmbedder:
 
     def __init__(
         self,
-        model_name: str = DEFAULT_EMBED_MODEL,
+        model_name: str,
         cache_dir: str | None = None,
     ) -> None:
         self.model_name = model_name
@@ -98,7 +96,7 @@ class SemanticEmbedder:
 class VectorIndex:
     """Dense vector index aligned by chunk_id with BM25Index."""
 
-    def __init__(self, model_name: str = DEFAULT_EMBED_MODEL) -> None:
+    def __init__(self, model_name: str) -> None:
         self.model_name = model_name
         self.chunk_ids: list[str] = []
         self.embeddings: NDArray[np.float32] = np.empty(
@@ -213,8 +211,11 @@ class VectorIndex:
 
 def main() -> None:
     """Standalone smoke test for SemanticEmbedder and VectorIndex."""
-    embedder = SemanticEmbedder()
-    v_index = VectorIndex()
+    from src.config import ConfigManager
+
+    model_name = str(ConfigManager().get("embed_model_name"))
+    embedder = SemanticEmbedder(model_name=model_name)
+    v_index = VectorIndex(model_name=model_name)
     sample_ids = ["doc_a_0_40", "doc_b_0_40"]
     sample_texts = [
         "Press Ctrl+P to open the print dialog and print the page.",

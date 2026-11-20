@@ -516,6 +516,7 @@ solved: Inconsistency in output formatting
 
 Bonus Features
 
+Bonus 1
 1. Semantic embeddings: add a vector index built with a lightweight CPU model (such as all-MiniLM-L6-v2) next to your lexical index.
 
 Test run 1
@@ -543,6 +544,10 @@ Embedding: 100%|█████████████████████�
 Ingestion complete! Indexed 7 chunks under data/processed
 
 
+Testing Bonus 1
+uv run python -m src.indexing.vector_index
+
+uv run python -m src index --corpus_path=data/raw/test_repo --semantic=True
 
 
 
@@ -550,26 +555,20 @@ Ingestion complete! Indexed 7 chunks under data/processed
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+Bonus 2
 2. Hybrid retrieval: combine the lexical and semantic rankings into a single result list.
+
+
+
+
+
+
+
+
+
+
+
+
 3. Incremental indexing: when a file changes, re-index only that file instead of rebuilding the whole index.
 4. Caching: cache the index and query results to speed up cold start and repeated queries.
 5. Local HTTP API: expose querying the index and answering questions over a small local HTTP API, so the system can be driven by something other than the CLI.

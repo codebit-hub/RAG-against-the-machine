@@ -232,6 +232,7 @@ class Fire_CLI:
                 f"Invalid index_dir '{target_index_dir}': {err}."
             ) from None
 
+        embed_model = str(self.cfg.get("embed_model_name"))
         build_index(
             repo_path=target_corpus,
             output_dir=target_index_dir,
@@ -241,6 +242,7 @@ class Fire_CLI:
             warn_fn=self._warn,
             err_cls=CLIError,
             build_semantic=bool(semantic),
+            embed_model_name=embed_model,
         )
 
     def search(

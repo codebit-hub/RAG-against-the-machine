@@ -79,9 +79,10 @@ def _update_vector_index(
     deleted_paths: list[str],
     changed_files: list[tuple[Path, str]],
     incremental: bool,
+    embed_model_name: str,
 ) -> None:
     """Bonus1: Build or incrementally update the semantic vector index."""
-    embedder = SemanticEmbedder()
+    embedder = SemanticEmbedder(model_name=embed_model_name)
     v_index: VectorIndex
     if incremental:
         try:
@@ -91,9 +92,9 @@ def _update_vector_index(
             for _, stored_path in changed_files:
                 v_index.remove_file(stored_path)
         except VectorIndexError:
-            v_index = VectorIndex()
+            v_index = VectorIndex(model_name=embed_model_name)
     else:
-        v_index = VectorIndex()
+        v_index = VectorIndex(model_name=embed_model_name)
 
     chunk_ids = [c[0] for c in pending_chunks]
     texts = [c[1] for c in pending_chunks]
@@ -110,6 +111,7 @@ def build_index(
     warn_fn: Callable[[str], None] | None = None,
     err_cls: type[Exception] = RuntimeError,
     build_semantic: bool = False,
+    embed_model_name: str = "",
 ) -> None:
     """
     Build or incrementally update the BM25 index for repo_path.
@@ -190,12 +192,15 @@ def build_index(
 
     # Bonus 1: Semantic Search
     if build_semantic:
+        if not embed_model_name:
+            raise err_cls("embed_model_name is required for semantic index.")
         _update_vector_index(
             output_dir=output_dir,
             pending_chunks=pending_chunks,
             deleted_paths=deleted_paths,
             changed_files=changed_files,
             incremental=(files_to_chunk is changed_files),
+            embed_model_name=embed_model_name,
         )
 
     print(

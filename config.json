@@ -38,6 +38,7 @@
     // memory mapping (CPU/VCPU/auto): only auto
     // dtype (precision): only auto
     "model_id": "Qwen/Qwen3-0.6B",
+    "embed_model_name": "sentence-transformers/all-MiniLM-L6-v2",
     "max_context_chars": 3000,
     "max_new_tokens": 256,
     "temperature": 0.1,
