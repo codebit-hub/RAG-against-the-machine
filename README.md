@@ -48,6 +48,29 @@ Step 4:
     Accumulate smaller chunks up to max_size.
     Roll back by overlap and start at lowest nearest split point.
 
+    Hardening:
+        1. Contextual Indexing (Path + Heading/Symbol Injection)Right now, a chunk from the middle of docs/serving/openai_compatible_server.md or vllm/engine/arg_utils.py is indexed using only its raw body text. If paragraph 4 never repeats "OpenAI" or "EngineArgs", neither BM25 nor the embedder knows what file it belongs to.Fix: Prepend the normalized file path (and for Markdown, the active # / ## heading; for Python, the enclosing class / def signature) to the string passed into add_chunk() and embedder.encode(), while keeping first_character_index and last_character_index pointing to the exact original character span.Why it works: moulinette only validates the character span (<= 2000 chars) and file_path. Injecting structural metadata into the indexed text gives both BM25 and all-MiniLM-L6-v2 immediate context, typically adding +5% to +12% recall@5 on docs and code.
+
+
+    src/indexing/tokenizer.py
+    Tokenizer of chunks: splits up a chunk into search terms
+    Performs code-aware tokenizing of input chunks:
+        Replace everything which is not (alphanums + apostrophes) by spaces
+        Remove closing apostrophes '.....' in strings
+        Append everything to tokens list
+        Split up: snake/camel cases and capitalized acronyms
+        Add split up sub-blocks to token list
+
+        Hardening:
+            2. Dual-Form Identifier Tokenization (snake_case + camelCase)Subject1.txt explicitly hints at this: "a question may paraphrase an idea or quote an identifier verbatim. What you keep at indexing time decides which of the two you can still match."   Fix: When tokenizing, emit both the verbatim identifier (max_model_len, AsyncLLMEngine) and its split sub-tokens (max, model, len, async, llm, engine).Why it works: Exact identifier queries still get high-IDF exact matches, while natural-language questions ("maximum model length", "async engine") now match the code and docs too.
+
+            4. Align Chunk Size to the Embedder Window (1000–1200 chars)Subject1.txt notes that smaller chunks are allowed and explicitly invites reporting their effect on recall@k.   Fix: Test --max_chunk_size=1000 or 1200 with overlap=200.Why it works: all-MiniLM-L6-v2 truncates at 256 tokens (~1,000–1,200 characters). At 2,000 characters, the embedder is blind to the second half of every chunk, and BM25 scores get diluted by longer, multi-topic chunks.
+
+            5. Lightweight Query Expansion (+1 Bonus Point)
+            Fix: Add a small src/retrieval/query_expansion.py module that expands common vLLM/ML abbreviations and synonyms (e.g., oai ↔ openai, tp ↔ tensor parallel, pp ↔ pipeline parallel, kv ↔ key value cache, lora ↔ low rank adaptation) before querying.
+
+            Why it works: Zero runtime cost, directly earns the 1-point Query Expansion bonus, and recovers missed docs/code queries that use shorthand.
+
 Step 5:
     src/indexing/idf.py
     Internal Document Frequency calculation for each tokenized term:
@@ -86,6 +109,17 @@ Step 6:
         Deletion of indexed file: dict key mising error
         Empty corpus avgdl error
 
+    Hardening:
+        3. Rerank-First Hybrid Retrieval (Instead of Global RRF)
+        Global RRF hurt your docs score because all-MiniLM-L6-v2 injected semantically vague chunks from unrelated files into the top 5, displacing exact BM25 matches.
+
+        Fix: Use BM25 to retrieve the top 30–50 candidates, then compute cosine similarity only against those candidates and blend normalized BM25 + semantic scores (e.g., 0.7 * norm_bm25 + 0.3 * cosine_sim).
+
+        Why it works: It still qualifies as Hybrid Retrieval (2 bonus points), runs faster, and prevents semantic noise from ever displacing strong lexical matches—while still letting semantic similarity promote the right chunk from rank #8 into the top 5.
+
+
+
+
     src/retrieval/search.py
     BM25 search execution and ranking engine.
     Receives query and index.
@@ -106,6 +140,7 @@ Step 6:
     Corrupted index zero-division due to manual json tempering
     k1 and b values validation
     Index loading failers
+
 
 Step 7
     Generation Phase: Orchestration LLM
@@ -560,16 +595,195 @@ Bonus 2
 
 
 
+Testing Bonus 2
+
+uv run python -m src.retrieval.hybrid
+
+uv run python -m src index --max_chunk_size=2000 --semantic=True
+
+
+uv run python -m src search "how can i print" --k=5 --hybrid=True
+
+
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions_hybrid \
+  --hybrid=True
 
 
 
+Starting from empty data/processed/ and data/output/ directories with all default paths, here is the complete end-to-end run with your bonus features (Semantic + Hybrid + Incremental) through moulinette evaluation:
 
+1. Build Both Lexical & Semantic Indexes (Bonus 1)Bash
+
+uv run python -m src index --max_chunk_size=2000 --semantic=True
+
+(Creates bm25_index.json, index_state.json, vector_embeddings.npy, and vector_metadata.json under data/processed/.)
+
+(Optional check for Bonus 3 — Incremental Indexing: re-running the exact same command immediately prints No files modified. Index is up to date. without re-embedding.)
+
+2. Run Hybrid Search on Both Datasets (Bonus 2)Bash
+
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True
+
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True
+
+3. Moulinette evaluation:
+
+./moulinette-ubuntu evaluate_student_search_results \
+  data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+  data/datasets/AnsweredQuestions/dataset_docs_public.json \
+  --k=10 --max_context_length=2000
+
+./moulinette-ubuntu evaluate_student_search_results \
+  data/output/search_results/UnansweredQuestions/dataset_code_public.json \
+  data/datasets/AnsweredQuestions/dataset_code_public.json \
+  --k=10 --max_context_length=2000
+
+
+Timing Note for Defense: Because Subject1.txt caps mandatory indexing at 5 minutes, keep --semantic=False (the default) for the mandatory pass (~1 minute), and use --semantic=True / --hybrid=True when demonstrating Bonuses 1 and 2. Once this run finishes, share the hybrid recall@k scores and we can move on to Bonus 4 (Caching).
+
+
+Test 1 Output:
+
+uv run python -m src index --max_chunk_size=2000 --semantic=True
+Traversing: 100%|██████████████████████████████| 2621/2621 [00:00<00:00, 6245.60file/s]
+Chunking: 100%|███████████████████████████████| 2621/2621 [00:00<00:00, 10998.54file/s]
+Tokenizing: 100%|████████████████████████████| 16408/16408 [01:08<00:00, 239.47chunk/s]
+Loading weights: 100%|█████████████████████████████| 103/103 [00:00<00:00, 4978.49it/s]
+Embedding: 100%|██████████████████████████████████| 513/513 [18:18<00:00,  2.14s/batch]
+Ingestion complete! Indexed 16408 chunks under data/processed
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src index --max_chunk_size=2000 --semantic=True
+Traversing: 100%|██████████████████████████████| 2621/2621 [00:00<00:00, 6186.70file/s]
+No files modified. Index is up to date.
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True
+Loading weights: 100%|█████████████████████████████| 103/103 [00:00<00:00, 5910.70it/s]
+Searching Dataset: 100%|█████████████████████████████| 100/100 [00:13<00:00,  7.43it/s]
+Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_docs_public.json'.
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True
+Loading weights: 100%|█████████████████████████████| 103/103 [00:00<00:00, 5613.77it/s]
+Searching Dataset: 100%|███████████████████████████████| 99/99 [00:14<00:00,  6.62it/s]
+Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_code_public.json'.
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results \
+  data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+  data/datasets/AnsweredQuestions/dataset_docs_public.json \
+  --k=10 --max_context_length=2000
+Student data is valid: True
+Total number of questions: 100
+Total number of questions with sources: 100
+Total number of questions with student sources: 100
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 100
+📈 Recall@1: 0.440 (44.0%)
+📈 Recall@3: 0.590 (59.0%)
+📈 Recall@5: 0.680 (68.0%)
+📈 Recall@10: 0.760 (76.0%)
+{'recall@1': 0.44, 'recall@3': 0.59, 'recall@5': 0.68, 'recall@10': 0.76}
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results \
+  data/output/search_results/UnansweredQuestions/dataset_code_public.json \
+  data/datasets/AnsweredQuestions/dataset_code_public.json \
+  --k=10 --max_context_length=2000
+Student data is valid: True
+Total number of questions: 99
+Total number of questions with sources: 99
+Total number of questions with student sources: 99
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 99
+📈 Recall@1: 0.293 (29.3%)
+📈 Recall@3: 0.495 (49.5%)
+📈 Recall@5: 0.566 (56.6%)
+📈 Recall@10: 0.677 (67.7%)
+{'recall@1': 0.29292929292929293, 'recall@3': 0.494949494949495, 'recall@5': 0.5656565656565656, 'recall@10': 0.6767676767676768}
+
+
+
+Bonus 2 Test 2
+
+uv run python -m src search_dataset   --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json   --k=10   --save_directory=data/output/search_results/UnansweredQuestions   --hybrid=True
+Loading weights: 100%|█████████████████████████████| 103/103 [00:00<00:00, 5467.14it/s]
+Searching Dataset: 100%|█████████████████████████████| 100/100 [00:12<00:00,  7.87it/s]
+Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_docs_public.json'.
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset   --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json   --k=10   --save_directory=data/output/search_results/UnansweredQuestions   --hybrid=True
+Loading weights: 100%|█████████████████████████████| 103/103 [00:00<00:00, 5515.58it/s]
+Searching Dataset: 100%|███████████████████████████████| 99/99 [00:13<00:00,  7.11it/s]
+Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_code_public.json'.
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results   data/output/search_results/UnansweredQuestions/dataset_docs_public.json   data/datasets/AnsweredQuestions/dataset_docs_public.json   --k=10 --max_context_length=2000
+Student data is valid: True
+Total number of questions: 100
+Total number of questions with sources: 100
+Total number of questions with student sources: 100
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 100
+📈 Recall@1: 0.510 (51.0%)
+📈 Recall@3: 0.670 (67.0%)
+📈 Recall@5: 0.740 (74.0%)
+📈 Recall@10: 0.850 (85.0%)
+{'recall@1': 0.51, 'recall@3': 0.67, 'recall@5': 0.74, 'recall@10': 0.85}
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results   data/output/search_results/UnansweredQuestions/dataset_code_public.json   data/datasets/AnsweredQuestions/dataset_code_public.json   --k=10 --max_context_length=2000
+Student data is valid: True
+Total number of questions: 99
+Total number of questions with sources: 99
+Total number of questions with student sources: 99
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 99
+📈 Recall@1: 0.333 (33.3%)
+📈 Recall@3: 0.525 (52.5%)
+📈 Recall@5: 0.636 (63.6%)
+📈 Recall@10: 0.717 (71.7%)
+{'recall@1': 0.3333333333333333, 'recall@3': 0.5252525252525253, 'recall@5': 0.6363636363636364, 'recall@10': 0.7171717171717171}
+
+
+One encouraging detail in those numbers: on code, 0.85/0.15 hybrid actually beat your 61.6% lexical baseline, reaching 63.6% (4 stars, just 1.4% shy of 5 stars). On docs, however, it pulled recall@5 down from 80.0% to 74.0%.
+
+
+
+Hardening strategy
+
+1. Contextual Indexing (Path + Heading/Symbol Injection)
+ix: Prepend the normalized file path (and for Markdown, the active # / ## heading; for Python, the enclosing class / def signature) to the string passed into add_chunk() and embedder.encode(), while keeping first_character_index and last_character_index pointing to the exact original character span.
+
+
+2. Dual-Form Identifier Tokenization (snake_case + camelCase)Subject1.txt explicitly hints at this: "a question may paraphrase an idea or quote an identifier verbatim. What you keep at indexing time decides which of the two you can still match."   Fix: When tokenizing, emit both the verbatim identifier (max_model_len, AsyncLLMEngine) and its split sub-tokens (max, model, len, async, llm, engine).
+
+
+3. Rerank-First Hybrid Retrieval (Instead of Global RRF)
+Global RRF hurt your docs score because all-MiniLM-L6-v2 injected semantically vague chunks from unrelated files into the top 5, displacing exact BM25 matches.
+
+
+4. Align Chunk Size to the Embedder Window (1000–1200 chars)Subject1.txt notes that smaller chunks are allowed and explicitly invites reporting their effect on recall@k.   Fix: Test --max_chunk_size=1000 or 1200 with overlap=200.
 
 
 
 
 
 3. Incremental indexing: when a file changes, re-index only that file instead of rebuilding the whole index.
+
+
 4. Caching: cache the index and query results to speed up cold start and repeated queries.
 5. Local HTTP API: expose querying the index and answering questions over a small local HTTP API, so the system can be driven by something other than the CLI.
 

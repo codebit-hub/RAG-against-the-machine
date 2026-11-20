@@ -46,18 +46,24 @@ Handles degenerate inputs and I/O errors gracefully without tracebacks.
 
 import json
 import sys
+import fire
 from pathlib import Path
 from typing import Any
 
-import fire
-
 from src.config import ConfigManager
-from src.dataset_runner import run_answer_dataset, run_search_dataset
-from src.generation.prompts import build_context_string, ContextBuildError
-from src.indexing.idf import BM25Index, IndexCorruptionError
 from src.indexing.tokenizer import tokenize
+from src.indexing.idf import BM25Index, IndexCorruptionError
+
 from src.retrieval.search import search_bm25
 from src.indexing.indexer import build_index
+from src.indexing.vector_index import (
+    SemanticEmbedder,
+    VectorIndex,
+    VectorIndexError,
+)
+from src.retrieval.hybrid import search_hybrid
+from src.dataset_runner import run_answer_dataset, run_search_dataset
+from src.generation.prompts import build_context_string, ContextBuildError
 
 
 class CLIError(Exception):
@@ -196,6 +202,25 @@ class Fire_CLI:
         except IndexCorruptionError as err:
             raise CLIError(str(err)) from None
 
+    def _load_semantic(
+        self, index_dir: Path
+    ) -> tuple[VectorIndex, SemanticEmbedder] | None:
+        """Load VectorIndex and SemanticEmbedder, or warn and return None."""
+        try:
+            v_index = VectorIndex.load(index_dir)
+            model_name = (
+                v_index.model_name
+                or str(self.cfg.get("embed_model_name"))
+            )
+            embedder = SemanticEmbedder(model_name=model_name)
+            return v_index, embedder
+        except (VectorIndexError, OSError, RuntimeError) as err:
+            self._warn(
+                f"Semantic index unavailable ({err}). "
+                "Falling back to lexical BM25."
+            )
+            return None
+
     def index(
         self,
         max_chunk_size: int | None = None,
@@ -247,9 +272,10 @@ class Fire_CLI:
 
     def search(
         self,
-        query: Any = None,
+        query: str = "",
         k: int | None = None,
         index_dir: str | None = None,
+        hybrid: bool = False,
     ) -> None:
         """Return top-k sources for a single query."""
         query_str = self._validate_query(query)
@@ -268,9 +294,24 @@ class Fire_CLI:
         b = float(self.cfg.get("bm25_b"))
 
         try:
-            results = search_bm25(
-                query_str, bm25_index, top_k=top_k, k1=k1, b=b
+            semantic_pair = (
+                self._load_semantic(target_index_dir) if hybrid else None
             )
+            if semantic_pair is not None:
+                v_index, embedder = semantic_pair
+                results = search_hybrid(
+                    query_str,
+                    bm25_index,
+                    v_index,
+                    embedder,
+                    k=top_k,
+                    k1=k1,
+                    b=b,
+                )
+            else:
+                results = search_bm25(
+                    query_str, bm25_index, top_k=top_k, k1=k1, b=b
+                )
         except Exception as err:
             raise CLIError(f"Search failed: {err}") from None
 
@@ -294,6 +335,7 @@ class Fire_CLI:
         k: int | None = None,
         save_directory: str | None = None,
         index_dir: str | None = None,
+        hybrid: bool = False,
     ) -> None:
         """Run search over a dataset and write StudentSearchResults JSON."""
         if dataset_path is None:
@@ -311,6 +353,13 @@ class Fire_CLI:
         )
         bm25_index = self._load_index_safely(target_index_dir)
 
+        semantic_pair = (
+            self._load_semantic(target_index_dir) if hybrid else None
+        )
+        v_index, embedder = (
+            semantic_pair if semantic_pair is not None else (None, None)
+        )
+
         out_file = run_search_dataset(
             cfg=self.cfg,
             index=bm25_index,
@@ -318,6 +367,8 @@ class Fire_CLI:
             save_directory=out_dir,
             top_k=top_k,
             err_cls=CLIError,
+            vector_index=v_index,
+            embedder=embedder,
         )
         print(f"Saved student_search_results to '{out_file}'.")
 
@@ -327,6 +378,7 @@ class Fire_CLI:
         k: int | None = None,
         corpus_path: str | None = None,
         index_dir: str | None = None,
+        hybrid: bool = False,
     ) -> None:
         """Answer a single query based on retrieved context."""
         query_str = self._validate_query(query)
@@ -354,9 +406,24 @@ class Fire_CLI:
         b = float(self.cfg.get("bm25_b"))
 
         try:
-            results = search_bm25(
-                query_str, bm25_index, top_k=top_k, k1=k1, b=b
+            semantic_pair = (
+                self._load_semantic(target_index_dir) if hybrid else None
             )
+            if semantic_pair is not None:
+                v_index, embedder = semantic_pair
+                results = search_hybrid(
+                    query_str,
+                    bm25_index,
+                    v_index,
+                    embedder,
+                    k=top_k,
+                    k1=k1,
+                    b=b,
+                )
+            else:
+                results = search_bm25(
+                    query_str, bm25_index, top_k=top_k, k1=k1, b=b
+                )
         except Exception as err:
             raise CLIError(f"Search failed: {err}") from None
 

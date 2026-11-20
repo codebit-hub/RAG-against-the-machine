@@ -135,9 +135,11 @@ def build_index(
     if not all_files:
         raise err_cls("No valid files found to index.")
 
+    vec_file = output_dir / "vector_embeddings.npy"
     can_increment = (
         index_file.exists()
         and previous_state.get("__chunk_config__") == config_sig
+        and (not build_semantic or vec_file.exists())
     )
     index: BM25Index | None = None
 

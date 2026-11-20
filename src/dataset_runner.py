@@ -10,10 +10,6 @@ from typing import Any, Callable
 from pydantic import ValidationError
 from tqdm import tqdm
 
-from src.config import ConfigManager
-from src.generation.prompts import build_context_string
-from src.indexing.idf import BM25Index
-from src.indexing.tokenizer import tokenize
 from src.models import (
     MinimalAnswer,
     MinimalSearchResults,
@@ -22,7 +18,13 @@ from src.models import (
     StudentSearchResults,
     StudentSearchResultsAndAnswer,
 )
+from src.config import ConfigManager
+from src.indexing.tokenizer import tokenize
+from src.indexing.idf import BM25Index
+from src.indexing.vector_index import SemanticEmbedder, VectorIndex
+from src.retrieval.hybrid import search_hybrid
 from src.retrieval.search import search_bm25
+from src.generation.prompts import build_context_string
 
 
 def _read_json(path: Path, label: str, err_cls: type[Exception]) -> Any:
@@ -84,6 +86,8 @@ def run_search_dataset(
     save_directory: Path,
     top_k: int,
     err_cls: type[Exception],
+    vector_index: VectorIndex | None = None,
+    embedder: SemanticEmbedder | None = None,
 ) -> Path:
     """Run search over a dataset and save StudentSearchResults JSON."""
     raw = _read_json(dataset_path, "Dataset", err_cls)
@@ -100,6 +104,17 @@ def run_search_dataset(
         query_text = entry.question.strip()
         if top_k == 0 or not query_text or not tokenize(query_text):
             sources: list[MinimalSource] = []
+        elif vector_index is not None and embedder is not None:
+            hits = search_hybrid(
+                query_text,
+                index,
+                vector_index,
+                embedder,
+                k=top_k,
+                k1=k1,
+                b=b,
+            )
+            sources = _to_sources(hits, index)
         else:
             hits = search_bm25(query_text, index, top_k=top_k, k1=k1, b=b)
             sources = _to_sources(hits, index)
