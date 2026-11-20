@@ -25,6 +25,11 @@ from src.indexing.traversal import (
     save_index_state,
     scan_corpus,
 )
+from src.indexing.vector_index import (
+    SemanticEmbedder,
+    VectorIndex,
+    VectorIndexError,
+)
 
 
 def check_writable(output_dir: Path, err_cls: type[Exception]) -> None:
@@ -68,6 +73,34 @@ def _chunk_files(
     return pending_chunks, skipped
 
 
+def _update_vector_index(
+    output_dir: Path,
+    pending_chunks: list[tuple[str, str, int, int, str]],
+    deleted_paths: list[str],
+    changed_files: list[tuple[Path, str]],
+    incremental: bool,
+) -> None:
+    """Bonus1: Build or incrementally update the semantic vector index."""
+    embedder = SemanticEmbedder()
+    v_index: VectorIndex
+    if incremental:
+        try:
+            v_index = VectorIndex.load(output_dir)
+            for del_path in deleted_paths:
+                v_index.remove_file(del_path)
+            for _, stored_path in changed_files:
+                v_index.remove_file(stored_path)
+        except VectorIndexError:
+            v_index = VectorIndex()
+    else:
+        v_index = VectorIndex()
+
+    chunk_ids = [c[0] for c in pending_chunks]
+    texts = [c[1] for c in pending_chunks]
+    v_index.add_chunks(chunk_ids, texts, embedder, show_progress=True)
+    v_index.save(output_dir)
+
+
 def build_index(
     repo_path: Path,
     output_dir: Path,
@@ -76,6 +109,7 @@ def build_index(
     allowed_exts: set[str] | None = None,
     warn_fn: Callable[[str], None] | None = None,
     err_cls: type[Exception] = RuntimeError,
+    build_semantic: bool = False,
 ) -> None:
     """
     Build or incrementally update the BM25 index for repo_path.
@@ -153,6 +187,16 @@ def build_index(
     except OSError as err:
         raise err_cls(f"Failed to save index to '{index_file}': "
                       f"{err}.") from None
+
+    # Bonus 1: Semantic Search
+    if build_semantic:
+        _update_vector_index(
+            output_dir=output_dir,
+            pending_chunks=pending_chunks,
+            deleted_paths=deleted_paths,
+            changed_files=changed_files,
+            incremental=(files_to_chunk is changed_files),
+        )
 
     print(
         f"Ingestion complete! Indexed {len(index.doc_lengths)} "

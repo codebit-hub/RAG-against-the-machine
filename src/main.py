@@ -201,6 +201,7 @@ class Fire_CLI:
         max_chunk_size: int | None = None,
         corpus_path: str | None = None,
         index_dir: str | None = None,
+        semantic: bool = False
     ) -> None:
         """Ingest corpus files and build or update the BM25 index."""
         chunk_size = self._validate_positive_int(
@@ -239,6 +240,7 @@ class Fire_CLI:
             allowed_exts=self.allowed_exts,
             warn_fn=self._warn,
             err_cls=CLIError,
+            build_semantic=bool(semantic),
         )
 
     def search(

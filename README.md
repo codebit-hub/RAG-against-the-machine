@@ -390,10 +390,11 @@ Step 8 CLI Phase
 
 uv run python -m src index
 
-Indexing 'data/raw/vllm-0.10.1' (max_chunk_size=2000)...
-Indexing Files: 100%|██████████████████████████| 2621/2621 [01:06<00:00, 39.59it/s]
-Calculating BM25/IDF statistics...
-Index successfully saved to 'data/processed/bm25_index.json'.
+Traversing: 100%|██████████████████████████████| 2621/2621 [00:00<00:00, 6282.20file/s]
+Chunking: 100%|███████████████████████████████| 2621/2621 [00:00<00:00, 10914.57file/s]
+Tokenizing: 100%|████████████████████████████| 16408/16408 [01:05<00:00, 251.02chunk/s]
+Ingestion complete! Indexed 16408 chunks under data/processed
+
 
 
 uv run python -m src search_dataset \
@@ -452,14 +453,31 @@ Total number of questions with student sources: 99
 📈 Recall@5: 0.616 (61.6%)
 📈 Recall@10: 0.717 (71.7%)
 {'recall@1': 0.35353535353535354, 'recall@3': 0.5252525252525253, 'recall@5': 0.6161616161616161, 'recall@10': 0.7171717171717171}
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src answer_dataset \
+
+
+
+Expected run:
+uv run python -m src answer_dataset  \
+--student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json  \
+--save_directory data/output/search_results_and_answer/UnansweredQuestions
+
+Loaded 100 questions ... Processed 100 of 100 questions
+Saved student_search_results_and_answer to .../UnansweredQuestions/dataset_docs_public.json
+
+
+
+Actual runs:
+uv run python -m src answer_dataset \
   --student_search_results_path=data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
   --save_directory=data/output/search_results_and_answer/UnansweredQuestions
+
 Loading Qwen/Qwen3-0.6B via cache: /home/denis/PROJECTS/ML04/RAG/cache/hf_cache...
 Loading weights: 100%|█████████████████████████| 311/311 [00:00<00:00, 5552.46it/s]
 Answering Dataset:  11%|██▏                 | 11/100 [1:52:47<11:13:30, 454.05s/it]^Answering Dataset:  11%|██▏                 | 11/100 [1:56:23<15:41:41, 634.85s/it]
 
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src answer_dataset   --student_search_results_path=data/output/search_results/UnansweredQuestions/dataset_docs_public.json   --save_directory=data/output/search_results_and_answer/UnansweredQuestions
+
+uv run python -m src answer_dataset   --student_search_results_path=data/output/search_results/UnansweredQuestions/dataset_docs_public.json   --save_directory=data/output/search_results_and_answer/UnansweredQuestions
+
 Loading Qwen/Qwen3-0.6B via cache: /home/denis/PROJECTS/ML04/RAG/cache/hf_cache...
 Loading weights: 100%|████████████████████████████████████████| 311/311 [00:00<00:00, 5546.35it/s]
 Answering Dataset:   3%|█▏                                      | 3/100 [03:32<1:57:12, 72.50s/it]
@@ -490,9 +508,71 @@ Saved student_search_results_and_answer to 'data/output/search_results_and_answe
 
 
 Issues:
-=Repeating indexing
-=Orphaned indexer and traversal
+solved: Incorrect paths
+solved: Repeating indexing
+solved: Orphaned indexer and traversal
+solved: Inconsistency in output formatting
 
+
+Bonus Features
+
+1. Semantic embeddings: add a vector index built with a lightweight CPU model (such as all-MiniLM-L6-v2) next to your lexical index.
+
+Test run 1
+uv run python -m src.indexing.vector_index
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+config.json: 100%|█████████████████████████████████████| 612/612 [00:00<00:00, 827kB/s]
+tokenizer_config.json: 100%|███████████████████████████| 350/350 [00:00<00:00, 710kB/s]
+vocab.txt: 100%|████████████████████████████████████| 232k/232k [00:00<00:00, 10.3MB/s]
+tokenizer.json: 100%|███████████████████████████████| 466k/466k [00:00<00:00, 25.3MB/s]
+special_tokens_map.json: 100%|█████████████████████████| 112/112 [00:00<00:00, 153kB/s]
+model.safetensors: downloading bytes: █████████████████████████████| 85.0MB, 5.87MB/s
+model.safetensors: reconstructing file: 100%|█████████████| 90.9MB / 90.9MB, 7.66MB/s
+Loading weights: 100%|█████████████████████████████| 103/103 [00:00<00:00, 5257.04it/s]
+doc_a_0_40: 0.7384
+doc_b_0_40: -0.0266
+
+
+
+uv run python -m src index --corpus_path=data/raw/test_repo --semantic=True
+Traversing: 100%|████████████████████████████████████| 7/7 [00:00<00:00, 3055.48file/s]
+Chunking: 100%|█████████████████████████████████████| 7/7 [00:00<00:00, 10668.65file/s]
+Tokenizing: 100%|███████████████████████████████████| 7/7 [00:00<00:00, 2044.86chunk/s]
+Loading weights: 100%|█████████████████████████████| 103/103 [00:00<00:00, 5195.72it/s]
+Embedding: 100%|██████████████████████████████████████| 1/1 [00:00<00:00, 11.59batch/s]
+Ingestion complete! Indexed 7 chunks under data/processed
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+2. Hybrid retrieval: combine the lexical and semantic rankings into a single result list.
+3. Incremental indexing: when a file changes, re-index only that file instead of rebuilding the whole index.
+4. Caching: cache the index and query results to speed up cold start and repeated queries.
+5. Local HTTP API: expose querying the index and answering questions over a small local HTTP API, so the system can be driven by something other than the CLI.
 
 
 
