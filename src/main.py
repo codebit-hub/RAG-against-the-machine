@@ -62,6 +62,7 @@ from src.indexing.vector_index import (
     VectorIndexError,
 )
 from src.retrieval.hybrid import search_hybrid
+from src.retrieval.query_expansion import QueryExpander
 from src.dataset_runner import run_answer_dataset, run_search_dataset
 from src.generation.prompts import build_context_string, ContextBuildError
 
@@ -276,6 +277,7 @@ class Fire_CLI:
         k: int | None = None,
         index_dir: str | None = None,
         hybrid: bool = False,
+        expand: bool = False
     ) -> None:
         """Return top-k sources for a single query."""
         query_str = self._validate_query(query)
@@ -292,6 +294,9 @@ class Fire_CLI:
 
         k1 = float(self.cfg.get("bm25_k1"))
         b = float(self.cfg.get("bm25_b"))
+        search_query = (
+            QueryExpander().expand(query_str) if expand else query_str
+        )
 
         try:
             semantic_pair = (
@@ -300,7 +305,7 @@ class Fire_CLI:
             if semantic_pair is not None:
                 v_index, embedder = semantic_pair
                 results = search_hybrid(
-                    query_str,
+                    search_query,
                     bm25_index,
                     v_index,
                     embedder,
@@ -310,7 +315,7 @@ class Fire_CLI:
                 )
             else:
                 results = search_bm25(
-                    query_str, bm25_index, top_k=top_k, k1=k1, b=b
+                    search_query, bm25_index, top_k=top_k, k1=k1, b=b
                 )
         except Exception as err:
             raise CLIError(f"Search failed: {err}") from None
@@ -336,6 +341,7 @@ class Fire_CLI:
         save_directory: str | None = None,
         index_dir: str | None = None,
         hybrid: bool = False,
+        expand: bool = False,
     ) -> None:
         """Run search over a dataset and write StudentSearchResults JSON."""
         if dataset_path is None:
@@ -369,6 +375,7 @@ class Fire_CLI:
             err_cls=CLIError,
             vector_index=v_index,
             embedder=embedder,
+            expand_query=bool(expand),
         )
         print(f"Saved student_search_results to '{out_file}'.")
 
@@ -379,6 +386,7 @@ class Fire_CLI:
         corpus_path: str | None = None,
         index_dir: str | None = None,
         hybrid: bool = False,
+        expand: bool = False,
     ) -> None:
         """Answer a single query based on retrieved context."""
         query_str = self._validate_query(query)
@@ -404,6 +412,9 @@ class Fire_CLI:
         print(f"Searching index for top {top_k} contexts...")
         k1 = float(self.cfg.get("bm25_k1"))
         b = float(self.cfg.get("bm25_b"))
+        search_query = (
+            QueryExpander().expand(query_str) if expand else query_str
+        )
 
         try:
             semantic_pair = (
@@ -412,7 +423,7 @@ class Fire_CLI:
             if semantic_pair is not None:
                 v_index, embedder = semantic_pair
                 results = search_hybrid(
-                    query_str,
+                    search_query,
                     bm25_index,
                     v_index,
                     embedder,
@@ -422,7 +433,7 @@ class Fire_CLI:
                 )
             else:
                 results = search_bm25(
-                    query_str, bm25_index, top_k=top_k, k1=k1, b=b
+                    search_query, bm25_index, top_k=top_k, k1=k1, b=b
                 )
         except Exception as err:
             raise CLIError(f"Search failed: {err}") from None

@@ -724,11 +724,15 @@ uv run python -m src search_dataset   --dataset_path=data/datasets/UnansweredQue
 Loading weights: 100%|█████████████████████████████| 103/103 [00:00<00:00, 5467.14it/s]
 Searching Dataset: 100%|█████████████████████████████| 100/100 [00:12<00:00,  7.87it/s]
 Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_docs_public.json'.
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset   --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json   --k=10   --save_directory=data/output/search_results/UnansweredQuestions   --hybrid=True
+
+uv run python -m src search_dataset   --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json   --k=10   --save_directory=data/output/search_results/UnansweredQuestions   --hybrid=True
+
 Loading weights: 100%|█████████████████████████████| 103/103 [00:00<00:00, 5515.58it/s]
 Searching Dataset: 100%|███████████████████████████████| 99/99 [00:13<00:00,  7.11it/s]
 Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_code_public.json'.
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results   data/output/search_results/UnansweredQuestions/dataset_docs_public.json   data/datasets/AnsweredQuestions/dataset_docs_public.json   --k=10 --max_context_length=2000
+
+./moulinette-ubuntu evaluate_student_search_results data/output/search_results/UnansweredQuestions/dataset_docs_public.json   data/datasets/AnsweredQuestions/dataset_docs_public.json --k=10 --max_context_length=2000
+
 Student data is valid: True
 Total number of questions: 100
 Total number of questions with sources: 100
@@ -742,7 +746,8 @@ Total number of questions with student sources: 100
 📈 Recall@5: 0.740 (74.0%)
 📈 Recall@10: 0.850 (85.0%)
 {'recall@1': 0.51, 'recall@3': 0.67, 'recall@5': 0.74, 'recall@10': 0.85}
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results   data/output/search_results/UnansweredQuestions/dataset_code_public.json   data/datasets/AnsweredQuestions/dataset_code_public.json   --k=10 --max_context_length=2000
+
+./moulinette-ubuntu evaluate_student_search_results data/output/search_results/UnansweredQuestions/dataset_code_public.json data/datasets/AnsweredQuestions/dataset_code_public.json --k=10 --max_context_length=2000
 Student data is valid: True
 Total number of questions: 99
 Total number of questions with sources: 99
@@ -767,24 +772,83 @@ Hardening strategy
 1. Contextual Indexing (Path + Heading/Symbol Injection)
 ix: Prepend the normalized file path (and for Markdown, the active # / ## heading; for Python, the enclosing class / def signature) to the string passed into add_chunk() and embedder.encode(), while keeping first_character_index and last_character_index pointing to the exact original character span.
 
+This improved recall from docs to Recall@5: 0.820 (82.0%), and Recall@5: 0.707 (70.7%).
+70.7% on code clears the 5-star threshold (65%), and 82.0% on docs is back above the mandatory pass bar.
+
+
 
 2. Dual-Form Identifier Tokenization (snake_case + camelCase)Subject1.txt explicitly hints at this: "a question may paraphrase an idea or quote an identifier verbatim. What you keep at indexing time decides which of the two you can still match."   Fix: When tokenizing, emit both the verbatim identifier (max_model_len, AsyncLLMEngine) and its split sub-tokens (max, model, len, async, llm, engine).
+
+This fix produced on docs recall: Recall@5: 0.830 (83.0%) and on code: Recall@5: 0.788 (78.8%).
+78.8% on code is nearly 14 points above the 5-star threshold, and 83.0% on docs is moving steadily toward 85%.
 
 
 3. Rerank-First Hybrid Retrieval (Instead of Global RRF)
 Global RRF hurt your docs score because all-MiniLM-L6-v2 injected semantically vague chunks from unrelated files into the top 5, displacing exact BM25 matches.
 
+Rerank-First Hybrid RetrievalWhat it does: Instead of letting all-MiniLM-L6-v2 pull unrelated chunks from across the entire 16,408-chunk corpus into the top 5, search_hybrid() now fetches a deeper BM25 candidate pool (top 50), normalizes their BM25 scores to [0, 1], and reranks those candidates by blending BM25 with their cosine similarity. Because the signature of search_hybrid() stays identical, no changes are needed in main.py or dataset_runner.py.
+
+
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True
+
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True
+
+Outcome on docs Recall@5: 0.820 (82.0%), on code Recall@5: 0.788 (78.8%)
+78.8% on code stays well above the 5-star bar, and 82.0% on docs is solid—especially considering vector_embeddings.npy was built before Step 1 and still lacks the file-path and heading headers.
+
 
 4. Align Chunk Size to the Embedder Window (1000–1200 chars)Subject1.txt notes that smaller chunks are allowed and explicitly invites reporting their effect on recall@k.   Fix: Test --max_chunk_size=1000 or 1200 with overlap=200.
 
+Outcome:
+Chunk Size Optimization, I changed max_chunk_size=1200, on docs Recall@5: 0.820 (82.0%) on code Recall@5: 0.788 (78.8%).
 
+
+5. Lightweight Query Expansion (+1 Bonus Point)
+src/retrieval/query_expansion.py
+What it does: Expands common vLLM/ML abbreviations and domain terms (e.g., tp → tensor parallel, kv → key value cache, oai → openai, lora → low rank adaptation) before retrieval. Zero global variables, zero external dependencies, and negligible runtime cost.
+
+Chunk Size Optimization, I changed max_chunk_size=1200, on docs Recall@5: 0.820 (82.0%) on code Recall@5: 0.788 (78.8%)
+
+Lightweight Query Expansion, on docs Recall@5: 0.800 (80.0%), on code Recall@5: 0.778 (77.8%).
+
+To keep QueryExpander live for the bonus point while restoring your 83.0% / 78.8% default recall, gate it behind expand: bool = False in src/dataset_runner.py and src/main.py.
+
+Outcome of test:
+uv run python -m src search "How to enable tp and kv cache?" --k=5
+[1] Score: 17.0359 | File: data/raw/vllm-0.10.1/docs/getting_started/installation/cpu.md (7105-9095)
+[2] Score: 16.9965 | File: data/raw/vllm-0.10.1/docs/features/quantization/quantized_kvcache.md (0-1963)
+[3] Score: 16.5711 | File: data/raw/vllm-0.10.1/vllm/config/__init__.py (156759-158758)
+[4] Score: 16.2801 | File: data/raw/vllm-0.10.1/vllm/distributed/kv_transfer/kv_connector/v1/nixl_connector.py (38137-40136)
+[5] Score: 16.1385 | File: data/raw/vllm-0.10.1/docs/features/automatic_prefix_caching.md (0-1565)
+
+uv run python -m src search "How to enable tp and kv cache?" --k=5 --expand=True
+[1] Score: 26.8652 | File: data/raw/vllm-0.10.1/vllm/model_executor/models/stablelm.py (3525-5524)
+[2] Score: 24.6860 | File: data/raw/vllm-0.10.1/vllm/distributed/kv_transfer/kv_lookup_buffer/base.py (1156-3155)
+[3] Score: 24.4541 | File: data/raw/vllm-0.10.1/vllm/model_executor/models/granitemoehybrid.py (9382-11381)
+[4] Score: 24.3617 | File: data/raw/vllm-0.10.1/vllm/attention/ops/rocm_aiter_paged_attn.py (349-2348)
+[5] Score: 23.8428 | File: data/raw/vllm-0.10.1/vllm/attention/ops/paged_attn.py (1172-3171)
 
 
 
 3. Incremental indexing: when a file changes, re-index only that file instead of rebuilding the whole index.
+Implemented with Bonus 2.
+
 
 
 4. Caching: cache the index and query results to speed up cold start and repeated queries.
+
+
+
+
+
 5. Local HTTP API: expose querying the index and answering questions over a small local HTTP API, so the system can be driven by something other than the CLI.
 
 

@@ -24,38 +24,38 @@ def normalize_for_search(s: str) -> str:
 def tokenize(text: str) -> list[str]:
     """
     Code-aware and multilingual tokenizer.
-    Splits identifiers and folds diacritics for robust exact-matching.
+    Preserves verbatim snake_case/camelCase identifiers and emits
+    split sub-tokens with diacritic folding for robust matching.
     """
-
-    # Prevent Tokenization Asymentry: OpenAI -> openai and open ai
-    # \w: (letter+numbers+_) OR _ replace by ' '
-    # Preserve alphanum and apostroph, replace rest with ' ', split()
-    blocks = re.sub(r"[^\w']|_", " ", text).split()
+    # Keep alphanumerics, underscores, and apostrophes together first
+    blocks = re.sub(r"[^\w']", " ", text).split()
 
     tokens: list[str] = []
 
     for block in blocks:
-        # Strip beginning and ending string apostrophes ('key')
-        block = block.strip("'")
+        # Strip leading/trailing apostrophes and underscores
+        block = block.strip("'_")
         if not block:
             continue
 
-        # Add full block as it is with camelCase words
-        tokens.append(normalize_for_search(block))
+        # Add full verbatim block (preserves snake_case & camelCase)
+        verbatim = normalize_for_search(block)
+        tokens.append(verbatim)
 
-        # Handle acronyms in camelCase (e.g., JSONParser -> json parser)
-        # \p{Lu} = Unicode Uppercase, \p{Ll} = Unicode Lowercase
+        # Split acronyms: JSONParser -> JSON Parser
         spaced = re.sub(r"(\p{Lu}+)(\p{Lu}\p{Ll})", r"\1 \2", block)
-
-        # camelCase split (e.g., myFile -> my file)
-        spaced = re.sub(r"(\p{Ll})(\p{Lu})", r"\1 \2", spaced)
+        # Split camelCase & digit->upper: version2Parser -> version2 Parser
+        spaced = re.sub(r"(\p{Ll}|\p{Nd})(\p{Lu})", r"\1 \2", spaced)
+        # Split snake_case: max_model_len -> max model len
+        spaced = spaced.replace("_", " ")
 
         sub_tokens = spaced.split()
 
-        # if the block contained camelCase, add those pieces
         if len(sub_tokens) > 1:
             for sub in sub_tokens:
-                tokens.append(normalize_for_search(sub))
+                norm_sub = normalize_for_search(sub.strip("'"))
+                if norm_sub and norm_sub != verbatim:
+                    tokens.append(norm_sub)
 
     return tokens
 

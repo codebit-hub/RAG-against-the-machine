@@ -25,6 +25,7 @@ from src.indexing.vector_index import SemanticEmbedder, VectorIndex
 from src.retrieval.hybrid import search_hybrid
 from src.retrieval.search import search_bm25
 from src.generation.prompts import build_context_string
+from src.retrieval.query_expansion import QueryExpander
 
 
 def _read_json(path: Path, label: str, err_cls: type[Exception]) -> Any:
@@ -88,6 +89,7 @@ def run_search_dataset(
     err_cls: type[Exception],
     vector_index: VectorIndex | None = None,
     embedder: SemanticEmbedder | None = None,
+    expand_query: bool = False,
 ) -> Path:
     """Run search over a dataset and save StudentSearchResults JSON."""
     raw = _read_json(dataset_path, "Dataset", err_cls)
@@ -98,25 +100,33 @@ def run_search_dataset(
 
     k1 = float(cfg.get("bm25_k1"))
     b = float(cfg.get("bm25_b"))
+    expander = QueryExpander() if expand_query else None
     items: list[MinimalSearchResults] = []
 
     for entry in tqdm(dataset.rag_questions, desc="Searching Dataset"):
         query_text = entry.question.strip()
         if top_k == 0 or not query_text or not tokenize(query_text):
             sources: list[MinimalSource] = []
-        elif vector_index is not None and embedder is not None:
-            hits = search_hybrid(
-                query_text,
-                index,
-                vector_index,
-                embedder,
-                k=top_k,
-                k1=k1,
-                b=b,
-            )
-            sources = _to_sources(hits, index)
         else:
-            hits = search_bm25(query_text, index, top_k=top_k, k1=k1, b=b)
+            search_query = (
+                expander.expand(query_text)
+                if expander is not None
+                else query_text
+            )
+            if vector_index is not None and embedder is not None:
+                hits = search_hybrid(
+                    search_query,
+                    index,
+                    vector_index,
+                    embedder,
+                    k=top_k,
+                    k1=k1,
+                    b=b,
+                )
+            else:
+                hits = search_bm25(
+                    search_query, index, top_k=top_k, k1=k1, b=b
+                )
             sources = _to_sources(hits, index)
 
         items.append(

@@ -45,6 +45,34 @@ def check_writable(output_dir: Path, err_cls: type[Exception]) -> None:
         ) from None
 
 
+def _extract_context_header(
+    text: str,
+    start: int,
+    suffix: str,
+    stored_path: str,
+) -> str:
+    """Build a metadata header with file path and nearest heading/symbol."""
+
+    # Contextual Indexing (Path + Heading/Symbol Injection)
+    header_parts = [f"File: {stored_path}"]
+    prefix_lines = text[:start].splitlines()
+
+    if suffix in {".md", ".rst"}:
+        for line in reversed(prefix_lines):
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                header_parts.append(f"Section: {stripped}")
+                break
+    elif suffix == ".py":
+        for line in reversed(prefix_lines):
+            stripped = line.strip()
+            if stripped.startswith(("class ", "def ", "async def ")):
+                header_parts.append(f"Symbol: {stripped}")
+                break
+
+    return "\n".join(header_parts)
+
+
 def _chunk_files(
     files: list[tuple[Path, str]],
     max_chunk_size: int,
@@ -59,13 +87,18 @@ def _chunk_files(
     ):
         try:
             text = file_path.read_text(encoding="utf-8")
+            suffix = file_path.suffix.lower()
             chunks = chunk_text(
-                text, file_path.suffix.lower(), max_chunk_size, overlap
+                text, suffix, max_chunk_size, overlap
             )
             for start, end, chunk_str in chunks:
                 chunk_id = f"{stored_path}_{start}_{end}"
+                header = _extract_context_header(
+                    text, start, suffix, stored_path
+                )
+                enriched = f"{header}\n{chunk_str}"
                 pending_chunks.append(
-                    (chunk_id, chunk_str, start, end, stored_path)
+                    (chunk_id, enriched, start, end, stored_path)
                 )
         except (OSError, UnicodeDecodeError):
             skipped += 1

@@ -2,7 +2,7 @@
 Hybrid retrieval combining BM25 lexical search and dense vector search
 via Reciprocal Rank Fusion (RRF).
 """
-
+import numpy as np
 from src.indexing.idf import BM25Index
 from src.indexing.vector_index import SemanticEmbedder, VectorIndex
 from src.retrieval.search import search_bm25
@@ -60,34 +60,98 @@ def search_hybrid(
     embedder: SemanticEmbedder,
     k: int = 5,
     rrf_k: int = 60,
-    lexical_weight: float = 0.85,
-    semantic_weight: float = 0.15,
+    lexical_weight: float = 0.75,
+    semantic_weight: float = 0.25,
     k1: float = 1.5,
     b: float = 0.75,
 ) -> list[tuple[str, float]]:
     """
-    Run lexical BM25 and semantic vector search, then fuse with RRF.
-
-    Fetches a deeper candidate pool from each retriever before fusion
-    so relevant chunks ranked just outside top-k can still surface.
+    Rerank-first hybrid retrieval: fetch a BM25 candidate pool and
+    rerank it by blending normalized BM25 scores with cosine similarity.
     """
+    _ = rrf_k
     if k <= 0 or not query.strip():
         return []
 
-    pool_k = max(k * 3, 20)
+    pool_k = max(k * 5, 50)
     lexical_hits = search_bm25(
         query, bm25_index, top_k=pool_k, k1=k1, b=b
     )
-    semantic_hits = vector_index.search(query, embedder, k=pool_k)
+    if not lexical_hits:
+        return []
 
-    return reciprocal_rank_fusion(
-        lexical_results=lexical_hits,
-        semantic_results=semantic_hits,
-        k=k,
-        rrf_k=rrf_k,
-        lexical_weight=lexical_weight,
-        semantic_weight=semantic_weight,
-    )
+    if vector_index.embeddings.size == 0 or not vector_index.chunk_ids:
+        return lexical_hits[:k]
+
+    q_vec = embedder.encode([query], batch_size=1, show_progress=False)
+    if q_vec.size == 0:
+        return lexical_hits[:k]
+
+    id_to_idx: dict[str, int] = {
+        cid: idx for idx, cid in enumerate(vector_index.chunk_ids)
+    }
+    max_bm25 = max(score for _, score in lexical_hits)
+    min_bm25 = min(score for _, score in lexical_hits)
+    span = max_bm25 - min_bm25
+
+    reranked: list[tuple[str, float]] = []
+    for cid, bm25_score in lexical_hits:
+        norm_bm25 = (
+            (bm25_score - min_bm25) / span if span > 0.0 else 1.0
+        )
+        idx = id_to_idx.get(cid)
+        if idx is not None:
+            cos_sim = float(
+                np.dot(vector_index.embeddings[idx], q_vec[0])
+            )
+            cos_clamped = max(0.0, cos_sim)
+        else:
+            cos_clamped = 0.0
+
+        blended = (
+            lexical_weight * norm_bm25 + semantic_weight * cos_clamped
+        )
+        reranked.append((cid, blended))
+
+    reranked.sort(key=lambda item: item[1], reverse=True)
+    return reranked[:k]
+
+
+# def search_hybrid(
+#     query: str,
+#     bm25_index: BM25Index,
+#     vector_index: VectorIndex,
+#     embedder: SemanticEmbedder,
+#     k: int = 5,
+#     rrf_k: int = 60,
+#     lexical_weight: float = 0.85,
+#     semantic_weight: float = 0.15,
+#     k1: float = 1.5,
+#     b: float = 0.75,
+# ) -> list[tuple[str, float]]:
+#     """
+#     Run lexical BM25 and semantic vector search, then fuse with RRF.
+
+#     Fetches a deeper candidate pool from each retriever before fusion
+#     so relevant chunks ranked just outside top-k can still surface.
+#     """
+#     if k <= 0 or not query.strip():
+#         return []
+
+#     pool_k = max(k * 3, 20)
+#     lexical_hits = search_bm25(
+#         query, bm25_index, top_k=pool_k, k1=k1, b=b
+#     )
+#     semantic_hits = vector_index.search(query, embedder, k=pool_k)
+
+#     return reciprocal_rank_fusion(
+#         lexical_results=lexical_hits,
+#         semantic_results=semantic_hits,
+#         k=k,
+#         rrf_k=rrf_k,
+#         lexical_weight=lexical_weight,
+#         semantic_weight=semantic_weight,
+#     )
 
 
 def main() -> None:
