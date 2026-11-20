@@ -211,6 +211,271 @@ Step 8 CLI Phase
                     Sends the prompt and context to LLM for asnswering.
                     Outputs the final, concise answer.
 
+    Fire_CLI Testing
+        # Normal run -> should build and save bm25_index.json (exit 0)
+
+            ```bash
+            uv run python -m src.main index --corpus_path=data/raw/test_repo --max_chunk_size=500
+            ```
+
+        # Degenerate max_chunk_size -> should warn to stderr, clamp to default, and succeed (exit 0)
+
+            ```bash
+            uv run python -m src.main index --corpus_path=data/raw/test_repo --max_chunk_size=0
+            uv run python -m src.main index --corpus_path=data/raw/test_repo --max_chunk_size=-10
+            uv run python -m src.main index --corpus_path=data/raw/test_repo --max_chunk_size="abc"
+            ```
+
+        # Missing corpus -> should fail with CLIError (exit 1)
+
+            ```bash
+            uv run python -m src.main index --corpus_path=data/raw/does_not_exist
+            ```
+
+        # Degenerate k -> should warn, clamp to default, and still search (exit 0)
+
+            ```bash
+            uv run python -m src.main search "hello" --k=0
+            uv run python -m src.main search "hello" --k=-5
+            uv run python -m src.main search "hello" --k="abc"
+            ```
+
+        # Degenerate queries -> should fail with CLIError (exit 1)
+
+            ```bash
+            uv run python -m src.main search ""
+            uv run python -m src.main search "   "
+            uv run python -m src.main search "!!!@@@###"
+            ```
+
+            # Missing index directory -> should fail with CLIError (exit 1)
+
+            ```bash
+            uv run python -m src.main search "hello" --index_dir=data/nonexistent_dir
+            ```
+
+        # Degenerate queries -> should fail fast WITHOUT loading PyTorch/Qwen
+
+            ```bash
+            uv run python -m src.main answer ""
+            uv run python -m src.main answer "!!!@@@###" --corpus_path=data/raw/test_repo
+            ```
+
+            # Missing corpus -> should fail fast with CLIError (exit 1)
+
+            ```bash
+            uv run python -m src.main answer "What does main do?" --corpus_path=data/raw/does_not_exist
+            ```
+
+            # Normal end-to-end run -> should retrieve context and generate concise answer (exit 0)
+
+            ```bash
+            uv run python -m src.main answer "What does main do?" --k=3 --corpus_path=data/raw/test_repo
+            ```
+
+        # Index: integer edge cases
+
+            ```bash
+            uv run python -m src.main index --max_chunk_size=1
+            uv run python -m src.main index --max_chunk_size=-1
+            uv run python -m src.main index --max_chunk_size=0
+            uv run python -m src.main index --max_chunk_size=1.5
+            uv run python -m src.main index --max_chunk_size=abc
+            uv run python -m src.main index --max_chunk_size=true
+            uv run python -m src.main index --max_chunk_size=false
+            uv run python -m src.main index --max_chunk_size=
+            ```
+
+        # Index: path edge cases
+
+            ```bash
+            uv run python -m src.main index --corpus_path=
+            uv run python -m src.main index --corpus_path='   '
+            uv run python -m src.main index --corpus_path=/nonexistent/corpus
+            uv run python -m src.main index --corpus_path=data/raw/README.md
+            uv run python -m src.main index --corpus_path='~/Documents'
+            uv run python -m src.main index --corpus_path=data/raw --index_dir=
+            uv run python -m src.main index --corpus_path=data/raw --index_dir=/nonexistent/index
+            uv run python -m src.main index --corpus_path=/tmp/empty-rag-corpus --index_dir=data/processed
+            ```
+
+        # Index empty repo
+        Create an empty corpus and path containing no supported extensions for additional coverage:
+
+            ```bash
+            mkdir -p /tmp/empty-rag-corpus
+            uv run python -m src.main index --corpus_path=/tmp/empty-rag-corpus --index_dir=data/processed
+            ```
+
+        # Search: valid operations
+
+            ```bash
+            uv run python -m src.main search --query="print"
+            uv run python -m src.main search --query="hello" --k=5
+            uv run python -m src.main search --query="tisk" --k=10 --index_dir=data/processed
+            uv run python -m src.main search "печать" 5 data/processed
+            uv run python -m src.main search --query="tisknout"
+            uv run python -m src.main search --query="zzzzzz-no-such-term"
+
+        # Search: query edge cases
+
+            ```bash
+            uv run python -m src.main search
+            uv run python -m src.main search --query=None
+            uv run python -m src.main search --query=
+            uv run python -m src.main search --query='   '
+            uv run python -m src.main search --query='!!!'
+            uv run python -m src.main search --query='123456'
+            uv run python -m src.main search --query=$'line1\nline2'
+
+        # Search: top-k edge cases
+
+            ```bash
+            uv run python -m src.main search --query="test" --k=1
+            uv run python -m src.main search --query="test" --k=-1
+            uv run python -m src.main search --query="test" --k=0
+            uv run python -m src.main search --query="test" --k=1.5
+            uv run python -m src.main search --query="test" --k=abc
+            uv run python -m src.main search --query="test" --k=true
+            uv run python -m src.main search --query="test" --k=false
+            uv run python -m src.main search --query="test" --k=
+            ```
+
+        # Test missing, malformed, or corrupt persistent indexes:
+
+            ```bash
+            rm -f /tmp/no-index/bm25_index.json
+            mkdir -p /tmp/no-index
+            uv run python -m src.main search --query="test" --index_dir=/tmp/no-index
+
+            mkdir -p /tmp/corrupt-index
+            printf '{bad json' >/tmp/corrupt-index/bm25_index.json
+            uv run python -m src.main search --query="test" --index_dir=/tmp/corrupt-index
+
+            printf '\xff\xfe\xfa' >/tmp/corrupt-index/bm25_index.json
+            uv run python -m src.main search --query="test" --index_dir=/tmp/corrupt-index
+            ```
+
+        # Answer: query edge cases
+
+            ```bash
+            uv run python -m src.main answer
+            uv run python -m src.main answer --query=None
+            uv run python -m src.main answer --query=
+            uv run python -m src.main answer --query='   '
+            uv run python -m src.main answer --query='!!!'
+            uv run python -m src.main answer --query='123'
+            ```
+
+        # Unknown commands and arguments
+
+            ```bash
+            uv run python -m src.main unknown
+            uv run python -m src.main index --unknown_argument=123
+            uv run python -m src.main search --unknown_argument=123
+            uv run python -m src.main answer --unknown_argument=123
+            uv run python -m src.main --unknown_argument=123
+            ```
+
+    Dataset Operations
+
+
+
+
+
+
+
+
+    Dataset Testing
+
+    $ uv run python -m src index
+Indexing 'data/raw/vllm-0.10.1' (max_chunk_size=2000)...
+Indexing Files: 100%|██████████████████████████| 2621/2621 [01:06<00:00, 39.59it/s]
+Calculating BM25/IDF statistics...
+Index successfully saved to 'data/processed/bm25_index.json'.
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions
+Searching Dataset: 100%|█████████████████████████| 100/100 [00:02<00:00, 39.49it/s]
+Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_docs_public.json'.
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions
+Searching Dataset: 100%|███████████████████████████| 99/99 [00:02<00:00, 34.08it/s]
+Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_code_public.json'.
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results \
+  data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+  data/datasets/AnsweredQuestions/dataset_docs_public.json \
+  --k=10 --max_context_length=2000
+Student data is valid: True
+Total number of questions: 100
+Total number of questions with sources: 100
+Total number of questions with student sources: 100
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 100
+📈 Recall@1: 0.590 (59.0%)
+📈 Recall@3: 0.760 (76.0%)
+📈 Recall@5: 0.800 (80.0%)
+📈 Recall@10: 0.850 (85.0%)
+{'recall@1': 0.59, 'recall@3': 0.76, 'recall@5': 0.8, 'recall@10': 0.85}
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results \
+  data/output/search_results/UnansweredQuestions/dataset_code_public.json \
+  data/datasets/AnsweredQuestions/dataset_code_public.json \
+  --k=10 --max_context_length=2000
+Student data is valid: True
+Total number of questions: 99
+Total number of questions with sources: 99
+Total number of questions with student sources: 99
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 99
+📈 Recall@1: 0.354 (35.4%)
+📈 Recall@3: 0.525 (52.5%)
+📈 Recall@5: 0.616 (61.6%)
+📈 Recall@10: 0.717 (71.7%)
+{'recall@1': 0.35353535353535354, 'recall@3': 0.5252525252525253, 'recall@5': 0.6161616161616161, 'recall@10': 0.7171717171717171}
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src answer_dataset \
+  --student_search_results_path=data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+  --save_directory=data/output/search_results_and_answer/UnansweredQuestions
+Loading Qwen/Qwen3-0.6B via cache: /home/denis/PROJECTS/ML04/RAG/cache/hf_cache...
+Loading weights: 100%|█████████████████████████| 311/311 [00:00<00:00, 5552.46it/s]
+Answering Dataset:  11%|██▏                 | 11/100 [1:52:47<11:13:30, 454.05s/it]^Answering Dataset:  11%|██▏                 | 11/100 [1:56:23<15:41:41, 634.85s/it]
+
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src answer_dataset   --student_search_results_path=data/output/search_results/UnansweredQuestions/dataset_docs_public.json   --save_directory=data/output/search_results_and_answer/UnansweredQuestions
+Loading Qwen/Qwen3-0.6B via cache: /home/denis/PROJECTS/ML04/RAG/cache/hf_cache...
+Loading weights: 100%|████████████████████████████████████████| 311/311 [00:00<00:00, 5546.35it/s]
+Answering Dataset:   3%|█▏                                      | 3/100 [03:32<1:57:12, 72.50s/it]
+
+
+
+uv run python -m src answer_dataset \
+--student_search_results_path=data/output/search_results/UnansweredQuestions/dataset_docs_public.json
+--save_directory=data/output/search_results_and_answer/UnansweredQuestions
+
+Loading Qwen/Qwen3-0.6B via cache: /home/denis/PROJECTS/ML04/RAG/cache/hf_cache...
+Loading weights: 100%|████████████████████████████████████████| 311/311 [00:00<00:00, 5546.35it/s]
+Answering Dataset:  16%|█████▎                           | 16/100 [9:15:07<226:32:33, 9708.97s/it]^Answering Dataset:  16%|█████▍                            | 16/100 [9:15:51<48:38:16, 2084.48s/it]
+
+Operation cancelled by user.
+
+
+
+$ uv run python -m src answer_dataset   \
+--student_search_results_path=data/output/search_results/UnansweredQuestions/dataset_docs_public_shortened.json   \
+--save_directory=data/output/search_results_and_answer/UnansweredQuestions
+
+Loading Qwen/Qwen3-0.6B via cache: /home/denis/PROJECTS/ML04/RAG/cache/hf_cache...
+Loading weights: 100%|████████████████████████████████████████| 311/311 [00:00<00:00, 6328.89it/s]
+Answering Dataset: 100%|████████████████████████████████████████████| 5/5 [06:41<00:00, 80.36s/it]
+Saved student_search_results_and_answer to 'data/output/search_results_and_answer/UnansweredQuestions/dataset_docs_public_shortened.json'.
+
+
+
 
 
 

@@ -1,7 +1,8 @@
 """
 Master CLI Orchestrator for the RAG Pipeline.
 Enhanced by externalized config.json default parameterization.
-Exposes index, search, and answer interfaces via Python Fire.
+Exposes index, search, search_dataset, answer, and answer_dataset.
+Handles edge cases gracefully without exposing Python tracebacks.
 Handles degenerate inputs and I/O errors gracefully without tracebacks.
     Python Fire CLI
         Main initiates Fire_CLI class via Python Fire CLI.
@@ -12,6 +13,7 @@ Handles degenerate inputs and I/O errors gracefully without tracebacks.
         _validate_query() rejects None or blank queries before searching.
         _validate_positive_int() ensures CLI integer args are valid.
         _load_index_safely() loads BM25 index and catches all bugs.
+        _validate_dir() verifies directory exists without OS path error."
         index() ingests data/raw/ and builds BM25 index.
             Validates paths, chunk_size and overlap.
             Instantiates BM25Index()
@@ -51,7 +53,8 @@ import fire  # type: ignore
 from tqdm import tqdm  # type: ignore
 
 from src.config import ConfigManager
-from src.generation.prompts import build_context_string
+from src.dataset_runner import run_answer_dataset, run_search_dataset
+from src.generation.prompts import build_context_string, ContextBuildError
 from src.indexing.chunking import chunk_text
 from src.indexing.idf import BM25Index, IndexCorruptionError
 from src.indexing.tokenizer import tokenize
@@ -63,16 +66,28 @@ class CLIError(Exception):
 
 
 class Fire_CLI:
-    """Command Line Interface for the RAG pipeline."""
+    """CLI for RAG pipeline."""
 
-    def __init__(self, config_path: str = "config.json") -> None:
+    def __init__(self, config_path: str | None = None) -> None:
         """Initialize configuration and load safe defaults."""
-
-        # Load config.json configuration
         self.cfg = ConfigManager()
-        self.cfg.load(str(config_path))
 
-        # Converting short-cut paths ~/Documents to (/home/denis/Documents)
+        if config_path is not None:
+            resolved = self._resolve_path(
+                config_path, Path("config.json"), "config_path"
+            )
+            try:
+                is_file = resolved.exists() and resolved.is_file()
+            except OSError as err:
+                raise CLIError(
+                    f"Invalid config_path '{resolved}': {err}."
+                ) from None
+            if not is_file:
+                raise CLIError(f"Config file '{resolved}' not found.")
+            self.cfg.load(str(resolved))
+        else:
+            self.cfg.load("config.json")
+
         self.corpus_path = Path(
             str(self.cfg.get("default_corpus_path"))
         ).expanduser()
@@ -84,26 +99,45 @@ class Fire_CLI:
         }
 
     def _warn(self, msg: str) -> None:
-        """Print non-fatal warnings safely to stderr."""
-
+        """Print warnings safely to stderr."""
         print(f"Warning: {msg}", file=sys.stderr)
 
-    def _resolve_path(self, path_arg: Any, default: Path) -> Path:
-        """Sanitizes CLI path arguments and expands user home directory."""
-
+    def _resolve_path(
+        self,
+        path_arg: Any,
+        default: Path,
+        name: str = "path",
+    ) -> Path:
+        """Sanitize CLI path arguments and expand user home directory."""
         if path_arg is None:
             return default
 
         cleaned = str(path_arg).strip()
-
         if not cleaned:
-            return default
+            raise CLIError(f"'{name}' cannot be empty.")
+
+        if "\x00" in cleaned:
+            raise CLIError(f"Invalid '{name}': contains null byte.")
+
+        if len(cleaned) > 4096:
+            raise CLIError(
+                f"Invalid '{name}': path exceeds 4096 characters."
+            )
 
         return Path(cleaned).expanduser()
 
-    def _validate_query(self, query: Any) -> str:
-        """Rejects None or blank queries before searching."""
+    def _validate_dir(self, path: Path, label: str) -> None:
+        """Verify directory exists without leaking OS path error."""
+        try:
+            exists = path.exists() and path.is_dir()
+        except OSError as err:
+            raise CLIError(f"Invalid {label} '{path}': {err}.") from None
 
+        if not exists:
+            raise CLIError(f"{label} '{path}' not found.")
+
+    def _validate_query(self, query: Any) -> str:
+        """Reject None or blank queries before searching."""
         if query is None:
             raise CLIError("Query cannot be None or empty.")
 
@@ -116,8 +150,7 @@ class Fire_CLI:
     def _validate_positive_int(
         self, value: Any, default: int, name: str
     ) -> int:
-        """Ensure CLI integer arguments are valid and positive."""
-
+        """Ensure CLI integer args are valid and positive."""
         if value is None:
             return default
 
@@ -134,8 +167,7 @@ class Fire_CLI:
         return value
 
     def _load_index_safely(self, index_dir: Path) -> BM25Index:
-        """Load the BM25 index and catch all I/O, encoding, or schema bugs."""
-
+        """Load index and catch corruption or I/O errors."""
         index_path = index_dir / "bm25_index.json"
 
         try:
@@ -171,9 +203,7 @@ class Fire_CLI:
         corpus_path: str | None = None,
         index_dir: str | None = None,
     ) -> None:
-        """Ingest raw corpus files and build the BM25 index."""
-
-        # Sanitation of paths, chunk size and overlap
+        """Ingest corpus files and build the BM25 index."""
         chunk_size = self._validate_positive_int(
             max_chunk_size,
             int(self.cfg.get("default_max_chunk_size")),
@@ -183,14 +213,26 @@ class Fire_CLI:
         if overlap >= chunk_size:
             overlap = max(chunk_size - 1, 0)
 
-        target_corpus = self._resolve_path(corpus_path, self.corpus_path)
-        target_index_dir = self._resolve_path(index_dir, self.index_dir)
+        target_corpus = self._resolve_path(
+            corpus_path, self.corpus_path, "corpus_path"
+        )
+        self._validate_dir(target_corpus, "Corpus directory")
 
-        if not target_corpus.exists() or not target_corpus.is_dir():
-            raise CLIError(f"Corpus directory '{target_corpus}' not found.")
+        target_index_dir = self._resolve_path(
+            index_dir, self.index_dir, "index_dir"
+        )
+        try:
+            if target_index_dir.exists() and not target_index_dir.is_dir():
+                raise CLIError(
+                    f"Index path '{target_index_dir}' is a file, "
+                    "not a directory."
+                )
+        except OSError as err:
+            raise CLIError(
+                f"Invalid index_dir '{target_index_dir}': {err}."
+            ) from None
 
         print(f"Indexing '{target_corpus}' (max_chunk_size={chunk_size})...")
-
         bm25_index = BM25Index()
 
         files = [f for f in target_corpus.rglob("*") if f.is_file()]
@@ -201,6 +243,7 @@ class Fire_CLI:
         if not valid_files:
             raise CLIError("No valid files found to index.")
 
+        cwd_resolved = Path.cwd().resolve()
         skipped_files = 0
         for file_path in tqdm(valid_files, desc="Indexing Files"):
             try:
@@ -208,12 +251,19 @@ class Fire_CLI:
                 chunks = chunk_text(
                     text, file_path.suffix.lower(), chunk_size, overlap
                 )
-                rel_path = str(file_path.relative_to(target_corpus))
+                # stored_path = file_path.as_posix()
+                file_resolved = file_path.resolve()
+                if file_resolved.is_relative_to(cwd_resolved):
+                    stored_path = file_resolved.relative_to(
+                        cwd_resolved
+                    ).as_posix()
+                else:
+                    stored_path = file_path.as_posix()
 
                 for start, end, chunk_str in chunks:
-                    chunk_id = f"{rel_path}_{start}_{end}"
+                    chunk_id = f"{stored_path}_{start}_{end}"
                     bm25_index.add_chunk(
-                        chunk_id, chunk_str, start, end, rel_path
+                        chunk_id, chunk_str, start, end, stored_path
                     )
 
             except (OSError, UnicodeDecodeError):
@@ -231,10 +281,8 @@ class Fire_CLI:
         bm25_index.build()
 
         out_path = target_index_dir / "bm25_index.json"
-
         try:
             bm25_index.save(out_path)
-
         except OSError as err:
             raise CLIError(
                 f"Failed to save index to '{out_path}': {err}."
@@ -248,14 +296,14 @@ class Fire_CLI:
         k: int | None = None,
         index_dir: str | None = None,
     ) -> None:
-        """Return the top-k sources for a single query."""
-
-        # Validate arguments
+        """Return top-k sources for a single query."""
         query_str = self._validate_query(query)
         top_k = self._validate_positive_int(
             k, int(self.cfg.get("default_top_k")), "k"
         )
-        target_index_dir = self._resolve_path(index_dir, self.index_dir)
+        target_index_dir = self._resolve_path(
+            index_dir, self.index_dir, "index_dir"
+        )
         bm25_index = self._load_index_safely(target_index_dir)
 
         if not tokenize(query_str):
@@ -268,7 +316,6 @@ class Fire_CLI:
             results = search_bm25(
                 query_str, bm25_index, top_k=top_k, k1=k1, b=b
             )
-
         except Exception as err:
             raise CLIError(f"Search failed: {err}") from None
 
@@ -286,6 +333,39 @@ class Fire_CLI:
                 f"File: {file_path} ({start}-{end})"
             )
 
+    def search_dataset(
+        self,
+        dataset_path: str | None = None,
+        k: int | None = None,
+        save_directory: str | None = None,
+        index_dir: str | None = None,
+    ) -> None:
+        """Run search over a dataset and write StudentSearchResults JSON."""
+        if dataset_path is None:
+            raise CLIError("'dataset_path' is required.")
+        if save_directory is None:
+            raise CLIError("'save_directory' is required.")
+
+        ds_path = self._resolve_path(dataset_path, Path(), "dataset_path")
+        out_dir = self._resolve_path(save_directory, Path(), "save_directory")
+        top_k = self._validate_positive_int(
+            k, int(self.cfg.get("default_top_k")), "k"
+        )
+        target_index_dir = self._resolve_path(
+            index_dir, self.index_dir, "index_dir"
+        )
+        bm25_index = self._load_index_safely(target_index_dir)
+
+        out_file = run_search_dataset(
+            cfg=self.cfg,
+            index=bm25_index,
+            dataset_path=ds_path,
+            save_directory=out_dir,
+            top_k=top_k,
+            err_cls=CLIError,
+        )
+        print(f"Saved student_search_results to '{out_file}'.")
+
     def answer(
         self,
         query: Any = None,
@@ -293,19 +373,20 @@ class Fire_CLI:
         corpus_path: str | None = None,
         index_dir: str | None = None,
     ) -> None:
-        """Answer a single query using the retrieved context."""
-
+        """Answer a single query based on retrieved context."""
         query_str = self._validate_query(query)
         top_k = self._validate_positive_int(
             k, int(self.cfg.get("default_top_k")), "k"
         )
 
-        target_corpus = self._resolve_path(corpus_path, self.corpus_path)
+        target_corpus = self._resolve_path(
+            corpus_path, self.corpus_path, "corpus_path"
+        )
+        self._validate_dir(target_corpus, "Corpus directory")
 
-        if not target_corpus.exists() or not target_corpus.is_dir():
-            raise CLIError(f"Corpus directory '{target_corpus}' not found.")
-
-        target_index_dir = self._resolve_path(index_dir, self.index_dir)
+        target_index_dir = self._resolve_path(
+            index_dir, self.index_dir, "index_dir"
+        )
         bm25_index = self._load_index_safely(target_index_dir)
 
         if not tokenize(query_str):
@@ -314,7 +395,6 @@ class Fire_CLI:
             return
 
         print(f"Searching index for top {top_k} contexts...")
-
         k1 = float(self.cfg.get("bm25_k1"))
         b = float(self.cfg.get("bm25_b"))
 
@@ -322,43 +402,82 @@ class Fire_CLI:
             results = search_bm25(
                 query_str, bm25_index, top_k=top_k, k1=k1, b=b
             )
-
         except Exception as err:
             raise CLIError(f"Search failed: {err}") from None
 
         max_chars = int(self.cfg.get("max_context_chars"))
-        context = build_context_string(
-            results, bm25_index, target_corpus, max_chars
-        )
+        try:
+            context = build_context_string(
+                results, bm25_index, target_corpus, max_chars
+            )
+        except ContextBuildError as err:
+            self._warn(str(err))
+            print("I cannot answer this based on the provided context.")
+            return
 
         # Lazy import to avoid PyTorch startup lag on index/search commands
         from src.generation.generator import LocalGenerator
 
         print("Generating answer via local LLM...")
-
         try:
             generator = LocalGenerator(
                 model_id=str(self.cfg.get("model_id"))
             )
             answer_text = generator.generate_answer(query_str, context)
-
         except Exception as err:
             raise CLIError(f"Answer generation failed: {err}") from None
 
         print("\n--- Final Answer ---")
         print(answer_text)
 
+    def answer_dataset(
+        self,
+        student_search_results_path: str | None = None,
+        save_directory: str | None = None,
+        corpus_path: str | None = None,
+        index_dir: str | None = None,
+    ) -> None:
+        """Generate answers for a dataset and write JSON output."""
+        if student_search_results_path is None:
+            raise CLIError("'student_search_results_path' is required.")
+        if save_directory is None:
+            raise CLIError("'save_directory' is required.")
+
+        res_path = self._resolve_path(
+            student_search_results_path,
+            Path(),
+            "student_search_results_path",
+        )
+        out_dir = self._resolve_path(save_directory, Path(), "save_directory")
+        target_corpus = self._resolve_path(
+            corpus_path, self.corpus_path, "corpus_path"
+        )
+        self._validate_dir(target_corpus, "Corpus directory")
+
+        target_index_dir = self._resolve_path(
+            index_dir, self.index_dir, "index_dir"
+        )
+        bm25_index = self._load_index_safely(target_index_dir)
+
+        out_file = run_answer_dataset(
+            cfg=self.cfg,
+            index=bm25_index,
+            corpus_path=target_corpus,
+            results_path=res_path,
+            save_directory=out_dir,
+            warn_fn=self._warn,
+            err_cls=CLIError,
+        )
+        print(f"Saved student_search_results_and_answer to '{out_file}'.")
+
 
 def main() -> None:
     """Entry point for CLI with top-level error boundary."""
-
     try:
         fire.Fire(Fire_CLI)
-
     except CLIError as err:
         print(f"Error: {err}", file=sys.stderr)
         sys.exit(1)
-
     except KeyboardInterrupt:
         print("\nOperation cancelled by user.", file=sys.stderr)
         sys.exit(130)

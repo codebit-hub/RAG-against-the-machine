@@ -249,8 +249,8 @@ def main() -> None:
     loaded_index = BM25Index.load(test_path)
     print(f"Loaded Average Doc Length: {loaded_index.avgdl}")
 
-    test_path.unlink()
-    test_path.parent.rmdir()
+    # test_path.unlink()
+    # test_path.parent.rmdir()
 
 
 if __name__ == "__main__":

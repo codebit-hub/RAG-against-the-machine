@@ -80,7 +80,9 @@ class LocalGenerator:
         cleaned_output = re.sub(
             r"<think>.*?</think>\n*", "", raw_output, flags=re.DOTALL
         )
+
         return cleaned_output.strip()
+        # return raw_output
 
 
 def main() -> None:
