@@ -357,6 +357,7 @@ class Fire_CLI:
         index_dir: str | None = None,
         hybrid: bool = False,
         expand: bool = False,
+        rerank: bool = False,
     ) -> None:
         """Run search over a dataset and write StudentSearchResults JSON."""
         if dataset_path is None:
@@ -391,6 +392,7 @@ class Fire_CLI:
             vector_index=v_index,
             embedder=embedder,
             expand_query=bool(expand),
+            rerank=bool(rerank),
         )
         print(f"Saved student_search_results to '{out_file}'.")
 

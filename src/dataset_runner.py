@@ -26,6 +26,7 @@ from src.retrieval.hybrid import search_hybrid
 from src.retrieval.search import search_bm25
 from src.generation.prompts import build_context_string
 from src.retrieval.query_expansion import QueryExpander
+from src.retrieval.reranker import CrossEncoderReranker
 
 
 def _read_json(path: Path, label: str, err_cls: type[Exception]) -> Any:
@@ -90,6 +91,7 @@ def run_search_dataset(
     vector_index: VectorIndex | None = None,
     embedder: SemanticEmbedder | None = None,
     expand_query: bool = False,
+    rerank: bool = False,
 ) -> Path:
     """Run search over a dataset and save StudentSearchResults JSON."""
     raw = _read_json(dataset_path, "Dataset", err_cls)
@@ -101,6 +103,8 @@ def run_search_dataset(
     k1 = float(cfg.get("bm25_k1"))
     b = float(cfg.get("bm25_b"))
     expander = QueryExpander() if expand_query else None
+    reranker = CrossEncoderReranker() if rerank else None
+    fetch_k = max(top_k, 25) if reranker is not None else top_k
     items: list[MinimalSearchResults] = []
 
     for entry in tqdm(dataset.rag_questions, desc="Searching Dataset"):
@@ -119,13 +123,17 @@ def run_search_dataset(
                     index,
                     vector_index,
                     embedder,
-                    k=top_k,
+                    k=fetch_k,
                     k1=k1,
                     b=b,
                 )
             else:
                 hits = search_bm25(
-                    search_query, index, top_k=top_k, k1=k1, b=b
+                    search_query, index, top_k=fetch_k, k1=k1, b=b
+                )
+            if reranker is not None:
+                hits = reranker.rerank(
+                    query_text, hits, index, top_k=top_k
                 )
             sources = _to_sources(hits, index)
 

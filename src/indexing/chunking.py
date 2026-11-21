@@ -138,17 +138,68 @@ def _build_chunks(
     return chunks
 
 
+def _get_md_sections(text: str, max_size: int) -> list[tuple[int, int]]:
+    """Split Markdown into heading-bounded ranges, ignoring code fences."""
+    boundaries = [0]
+    pos = 0
+    in_fence = False
+
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+        elif (
+            not in_fence
+            and pos > 0
+            and re.match(r"^#{1,3} ", line) is not None
+        ):
+            boundaries.append(pos)
+        pos += len(line)
+
+    boundaries.append(len(text))
+
+    sections: list[tuple[int, int]] = []
+    for idx in range(len(boundaries) - 1):
+        sec_start = boundaries[idx]
+        sec_end = boundaries[idx + 1]
+        if sec_end <= sec_start:
+            continue
+        # Merge tiny leading sections (e.g. bare titles) into the next
+        if (
+            sections
+            and (sections[-1][1] - sections[-1][0]) < 200
+            and (sec_end - sections[-1][0]) <= max_size
+        ):
+            sections[-1] = (sections[-1][0], sec_end)
+        else:
+            sections.append((sec_start, sec_end))
+
+    return sections
+
+
 def chunk_markdown(
         text: str, max_size: int = 2000, overlap: int = 200
 ) -> list[tuple[int, int]]:
     """
-    .md chunking. Splits on paragraphs (\\n\\n) or headers (\\n#)
+    .md chunking. Respects heading boundaries (#/##/###) and falls back
+    to paragraph splitting inside oversized sections.
     """
+    max_size, overlap = _validate_params(max_size, overlap)
+    if not text:
+        return []
 
-    pattern = r"\n\n+|\n(?=#+ )"
-    splits = _get_splits(text, pattern)
-    chunks = _build_chunks(text, splits, max_size, overlap)
-    # print(f"splits: {splits}")
+    chunks: list[tuple[int, int]] = []
+    for sec_start, sec_end in _get_md_sections(text, max_size):
+        if sec_end - sec_start <= max_size:
+            chunks.append((sec_start, sec_end - 1))
+        else:
+            sub_text = text[sec_start:sec_end]
+            sub_splits = _get_splits(sub_text, r"\n\n+|\n(?=#+ )")
+            sub_chunks = _build_chunks(
+                sub_text, sub_splits, max_size, overlap
+            )
+            for sub_s, sub_e in sub_chunks:
+                chunks.append((sec_start + sub_s, sec_start + sub_e))
 
     return chunks
 

@@ -1,8 +1,30 @@
+*This project has been created as part
+of the 42 curriculum by dporhomo*
+
 # RAG-against-the-machine
+
+## Description
+Clearly and briefly in few sentences describe the project...
+
+### Goal
+Describe project's goal...
+
 Retrieval-Augmented Generation: ingest and index a codebase, retrieve the most relevant snippets for a question, hand them to a small local model to generate a grounded answer, and measure retrieval quality with recall@k.
 
+### Overview
+Provide itemized technical overview.
 
-## Installation
+#### Mandatory Features
+List mandatory features and performance stats
+
+#### Bonus Features
+List bonus features and performance stats
+Unicode support
+
+## Instructions
+Provide relevant information on compilation, installation and execusion...
+
+### Installation
 Before running 'make install', on a 42 Prague computer update terminal session cache path for storing the large dependencies there, instead of the central cache. Add these to your ~/.zshrc or ~/.bashrc:
 
 vim ~/.bashrc or .zshrc
@@ -13,6 +35,64 @@ export UV_CACHE_DIR="/path/to/your/large/partition/uv_cache"
 
 To activate new cache settings, run:
 source ~/.bashrc or .zshrc
+
+### Output
+Describe or provide a print out of the output, so that the user understands what behaviour or output to expect to receive from the program...
+
+
+## Resources
+https://en.wikipedia.org/wiki/Retrieval-augmented_generation general info
+
+https://www.youtube.com/watch?v=T-D1OfcDW1M very simple rag explanation
+https://www.ai-bites.net/tf-idf-and-bm25-for-rag-a-complete-guide/ simple formula explanation
+https://en.wikipedia.org/wiki/Okapi_BM25 contains formula improvements
+https://www.geeksforgeeks.org/python/how-to-calculate-cosine-similarity-in-python/  Cosine Similarity in Vectors
+https://www.geeksforgeeks.org/maths/dot-product/  Dot product calculation a . b = sum(ai * bi), angle between two vectors using dot product a . b = ||a|| * ||b|| * cos(Q)
+
+https://www.geeksforgeeks.org/compiler-design/abstract-syntax-tree-vs-parse-tree/
+https://www.geeksforgeeks.org/java/abstract-syntax-tree-ast-in-java/
+https://www.youtube.com/watch?v=2uBcjEecr38  Raciprocal Rank Fusion score normalization sum(1/k+ranks(d))
+https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion
+https://www.geeksforgeeks.org/python/python-fire-module/
+https://www.geeksforgeeks.org/python/md5-hash-python/
+https://www.geeksforgeeks.org/machine-learning/precision-and-recall-in-machine-learning/
+https://denim-bosworth-b13.notion.site/28_Recall-K-3d3e6e3c12ea80f18471e6a9fbd438ad
+
+https://www.w3schools.com/python/ref_module_hashlib.asp
+https://www.w3schools.com/python/ref_module_pathlib.asp
+https://www.geeksforgeeks.org/python/pathlib-module-in-python/
+https://www.w3schools.com/python/ref_module_re.asp
+https://www.geeksforgeeks.org/python/re-finditer-in-python/
+https://www.geeksforgeeks.org/python/working-with-unicode-in-python/
+
+https://huggingface.co/docs/transformers/main_classes/pipelines
+https://www.geeksforgeeks.org/deep-learning/transformers-pipeline/
+https://www.geeksforgeeks.org/python/progress-bars-in-python/
+
+https://www.geeksforgeeks.org/python/copy-python-deep-copy-shallow-copy/
+https://www.geeksforgeeks.org/python/python-fire-module/
+
+
+
+
+
+## Additions
+
+Provide concise, itemized techinical information in subsections on the following:
+
+• System architecture: Describe your RAG pipeline components and how they interact
+• Traversal strategy: Explain your approach to document segmentation, including enhancements and fixes to improve performance.
+• Chunking strategy: Explain your approach to document segmentation, including enhancements and fixes to improve performance.
+• Retrieval method: Detail the retrieval algorithm and ranking mechanism, including enhancements and fixes to improve performance.
+• Performance analysis: Discuss recall@k scores and system performance, including enhancements and fixes to improve outcome.
+• Answer generation methods: detail answering tools used, including enhancements and fixes to improve outcome.
+• Describe WEB UI features, resonsiveness and UX enhancements.
+• Design decisions: Explain key implementation choices
+• Challenges faced: Document difficulties encountered and solutions
+• Example usage: Provide clear examples of running your system
+• Explain what could be improved:
+    1. As an option, Multi-languagal search and retrieval. Now it is optimized for English language.
+
 
 
 ## Implementation
@@ -996,10 +1076,13 @@ Saved student_search_results to 'data/output/search_results/UnansweredQuestions/
 Loading weights: 100%|███████████████████████████████████| 103/103 [00:00<00:00, 4665.52it/s]
 Searching Dataset: 100%|█████████████████████████████████████| 99/99 [00:06<00:00, 15.00it/s]
 Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_code_public.json'.
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results \
+
+
+./moulinette-ubuntu evaluate_student_search_results \
   data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
   data/datasets/AnsweredQuestions/dataset_docs_public.json \
   --k=10 --max_context_length=2000
+
 Student data is valid: True
 Total number of questions: 100
 Total number of questions with sources: 100
@@ -1013,10 +1096,13 @@ Total number of questions with student sources: 100
 📈 Recall@5: 0.830 (83.0%)
 📈 Recall@10: 0.850 (85.0%)
 {'recall@1': 0.61, 'recall@3': 0.77, 'recall@5': 0.83, 'recall@10': 0.85}
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results \
+
+
+./moulinette-ubuntu evaluate_student_search_results \
   data/output/search_results/UnansweredQuestions/dataset_code_public.json \
   data/datasets/AnsweredQuestions/dataset_code_public.json \
   --k=10 --max_context_length=2000
+
 Student data is valid: True
 Total number of questions: 99
 Total number of questions with sources: 99
@@ -1053,7 +1139,183 @@ sys	0m0.432s
 
 
 
+Fresh contextual embeddings pushed code even higher—up to 79.8% recall@5 (nearly 15 points above the 5-star bar).
 
+Recall on docs:
+📈 Recall@5: 0.830 (83.0%)
+📈 Recall@10: 0.850 (85.0%)
+
+Recall on code:
+📈 Recall@5: 0.798 (79.8%)
+📈 Recall@10: 0.859 (85.9%)
+
+You are only 2 questions away from 85% (3 stars) on dataset_docs_public.json. Notice that Recall@10 is 85.0% while Recall@5 is 83.0%—meaning the right doc chunks are mostly either just outside the top 5 or being crowded out by Python files with heavy docstrings and CLI help text (arg_utils.py, __init__.py).
+
+
+
+Performance Enhancement Fixes
+
+1. Error Analysis on Recall 10 files
+    Revealed:
+        1. Missing parent headings in long files.
+        2. Underweighted filenames and titles
+
+2. Heading & Path Field Boosting (BM25)
+    Fixes:
+        Tracks the full active Markdown heading stack (# H1 > ## H2 > ### H3) up to each chunk's start offset, while ignoring # comments inside fenced code blocks (```).
+
+        Applies lightweight BM25F-style field boosting by repeating the File: and Section: header twice for documentation files (.md, .rst), while leaving .py behavior unchanged so your 79.8% code recall stays protected.
+
+        Tests results:
+        on docs
+        📈 Recall@5: 0.830 (83.0%)
+        📈 Recall@10: 0.860 (86.0%)
+
+        on code:
+        📈 Recall@5: 0.788 (78.8%)
+        📈 Recall@10: 0.859 (85.9%)
+
+        Improved doc 10 recall slightly.
+        Chanding bi-encoder to cross-encoder
+
+3. Cross-Encoder Reranking
+
+    The highest-leverage move right now—with zero re-indexing—is Step 3: Cross-Encoder Reranking. Unlike a bi-encoder (all-MiniLM-L6-v2), a cross-encoder (cross-encoder/ms-marco-MiniLM-L-6-v2) reads the query and each candidate chunk together, which is dramatically better at ranking natural-language documentation questions into the top 5.
+
+    Application of cross-encoder/ms-marco-MiniLM-L-6-v2
+
+            Search results:
+                Searching speed:
+                without --reranking: 5 sec for dataset
+                with --reranking:    7 min for dataset
+
+            Accuracy results:
+            Recall on docs
+            📈 Recall@5: 0.790 (79.0%)
+            📈 Recall@10: 0.830 (83.0%)
+
+            Recall on code:
+            📈 Recall@5: 0.778 (77.8%)
+            📈 Recall@10: 0.838 (83.8%)
+
+            That is a very clear result: cross-encoder/ms-marco-MiniLM-L-6-v2 dropped docs from 83.0% → 79.0% and code from 78.8% → 77.8% while taking ~7 minutes per dataset. Two reasons explain why: it was trained on short web-search snippets rather than technical Markdown/code, and its 512-token limit truncates the back half of 2,000-character chunks. Keep --rerank=False as your default (just like --expand=False).
+
+
+Test commands with a new flag:
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True \
+  --rerank=True
+
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True \
+  --rerank=True
+
+
+
+
+
+4. Light Stemming/Stopword Filtering
+
+Drops English filler words (how, does, what, the, with, from, etc.) that add noise to natural-language docs questions.
+
+Applies light suffix normalization (models → model, endpoints → endpoint, supported/supporting → support, architectures → architecture) only to plain alphabetic words (length ≥ 5).
+
+Protects code recall: Verbatim snake_case and camelCase identifiers (mm_kwargs, _call_hf_processor, AsyncLLMEngine) are kept completely untouched.
+
+Zero global variables: The stopword set lives inside _get_stopwords() so it stays compliant with your strict linting rules.
+
+Test output:
+Recall on docs:
+📈 Recall@5: 0.860 (86.0%)
+📈 Recall@10: 0.870 (87.0%)
+
+Recall on code:
+📈 Recall@5: 0.798 (79.8%)
+📈 Recall@10: 0.889 (88.9%)
+
+86.0% on docs (clearing the 3-star 85% threshold) while holding 79.8% on code (and 88.9% Recall@10) is a strong jump.
+
+
+* BM25 is purely lexical, not grammatical: BM25 treats text as a bag of words and sums $\text{IDF}(t) \cdot \text{TF\_norm}(t, d)$ for every query term. Even though filler words like "what", "how", "the", and "for" have low IDF, they are not zero—especially in a mixed code/docs repo where .py files have fewer English filler words than .md files. Removing them stops irrelevant chunks from collecting free points just for repeating common English words.
+
+* Cleaner length normalization (b = 0.75): BM25 penalizes chunks based on their total token count (dl / avgdl). Stripping stopwords removes noise from that token count so BM25 measures content density instead of prose verbosity.
+
+* Semantics stay intact where they actually live: Your neural embedder (all-MiniLM-L6-v2) still encodes the raw, un-tokenized query and chunk text. So you keep 100% of the natural-language grammar in the semantic stage while making the lexical BM25 stage sharper.
+
+
+
+5. Markdown-Aware Heading Splitting
+
+Markdown-Aware Heading SplittingRight now, chunk_markdown() splits on \n\n+ and \n(?=#+ ), and then _build_chunks() greedily merges consecutive blocks up to 2,000 characters. That means two unrelated sections (## Topic A and ## Topic B) often get packed into a single 2,000-character chunk, diluting BM25 scores and causing the Section: breadcrumb header to only reflect the first topic.
+
+What this edit does:
+
+Splits .md files into logical sections at # / ## / ### headings (while ignoring # comments inside fenced code blocks ```).
+
+Keeps short, standalone headings (e.g., a # Title with < 200 chars before ## Intro) merged with the section below them so no tiny orphan chunks are created.
+
+Only falls back to paragraph-level _build_chunks() when a single section exceeds max_size, preserving exact character offsets for moulinette-ubuntu.
+
+Tests:
+
+uv run python -m src.indexing.chunking
+
+Output just lexical --semantics=False
+on docs:
+📈 Recall@5: 0.870 (87.0%)
+📈 Recall@10: 0.880 (88.0%)
+
+on code:
+📈 Recall@5: 0.788 (78.8%)
+📈 Recall@10: 0.869 (86.9%)
+
+87.0% Recall@5 on docs (and 88.0% Recall@10) on pure lexical search is a great result—up 7 full points from your 80.0% baseline.
+
+
+
+rm -f data/processed/index_state.json
+uv run python -m src index --max_chunk_size=2000 --semantic=True
+
+
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True
+
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True
+
+Outcome:
+
+uv run python -m src index --max_chunk_size=2000 --semantic=True
+Traversing: 100%|██████████████████████████| 2621/2621 [00:00<00:00, 6423.15file/s]
+Chunking: 100%|████████████████████████████| 2621/2621 [00:00<00:00, 2835.92file/s]
+Tokenizing: 100%|████████████████████████| 16817/16817 [01:09<00:00, 240.82chunk/s]
+Loading weights: 100%|█████████████████████████| 103/103 [00:00<00:00, 5396.46it/s]
+Embedding: 100%|██████████████████████████████| 526/526 [20:40<00:00,  2.36s/batch]
+Ingestion complete! Indexed 16817 chunks under data/processed
+
+
+Search on dataset --hybrid=True
+
+Recall on docs:
+📈 Recall@5: 0.870 (87.0%)
+📈 Recall@10: 0.890 (89.0%)
+
+
+Recall on code:
+📈 Recall@5: 0.788 (78.8%)
+📈 Recall@10: 0.889 (88.9%)
 
 
 
@@ -1100,36 +1362,4 @@ time uv run python -m src search "How to enable tp and kv cache?" --k=5 --expand
 uv run python -m src serve --host=127.0.0.1 --port=8000
 
 
-
-## Resources
-https://en.wikipedia.org/wiki/Retrieval-augmented_generation general info
-
-https://www.youtube.com/watch?v=T-D1OfcDW1M very simple rag explanation
-https://www.ai-bites.net/tf-idf-and-bm25-for-rag-a-complete-guide/ simple formula explanation
-https://en.wikipedia.org/wiki/Okapi_BM25 contains formula improvements
-https://www.geeksforgeeks.org/python/how-to-calculate-cosine-similarity-in-python/  Cosine Similarity in Vectors
-https://www.geeksforgeeks.org/maths/dot-product/  Dot product calculation a . b = sum(ai * bi), angle between two vectors using dot product a . b = ||a|| * ||b|| * cos(Q)
-
-https://www.geeksforgeeks.org/compiler-design/abstract-syntax-tree-vs-parse-tree/
-https://www.geeksforgeeks.org/java/abstract-syntax-tree-ast-in-java/
-https://www.youtube.com/watch?v=2uBcjEecr38  Raciprocal Rank Fusion score normalization sum(1/k+ranks(d))
-https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion
-https://www.geeksforgeeks.org/python/python-fire-module/
-https://www.geeksforgeeks.org/python/md5-hash-python/
-https://www.geeksforgeeks.org/machine-learning/precision-and-recall-in-machine-learning/
-https://denim-bosworth-b13.notion.site/28_Recall-K-3d3e6e3c12ea80f18471e6a9fbd438ad
-
-https://www.w3schools.com/python/ref_module_hashlib.asp
-https://www.w3schools.com/python/ref_module_pathlib.asp
-https://www.geeksforgeeks.org/python/pathlib-module-in-python/
-https://www.w3schools.com/python/ref_module_re.asp
-https://www.geeksforgeeks.org/python/re-finditer-in-python/
-https://www.geeksforgeeks.org/python/working-with-unicode-in-python/
-
-https://huggingface.co/docs/transformers/main_classes/pipelines
-https://www.geeksforgeeks.org/deep-learning/transformers-pipeline/
-https://www.geeksforgeeks.org/python/progress-bars-in-python/
-
-https://www.geeksforgeeks.org/python/copy-python-deep-copy-shallow-copy/
-https://www.geeksforgeeks.org/python/python-fire-module/
 

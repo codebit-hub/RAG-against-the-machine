@@ -21,26 +21,66 @@ def normalize_for_search(s: str) -> str:
     return s.casefold()
 
 
+def _get_stopwords() -> frozenset[str]:
+    """Return common English filler words to filter from search terms."""
+    return frozenset(
+        {
+            "a", "about", "all", "also", "an", "and", "any", "are", "as",
+            "at", "be", "been", "being", "but", "by", "can", "could", "did",
+            "do", "does", "each", "for", "from", "had", "has", "have",
+            "here", "how", "if", "in", "into", "is", "it", "its", "just",
+            "may", "might", "more", "most", "must", "no", "not", "of", "on",
+            "only", "or", "other", "our", "own", "same", "should", "so",
+            "some", "such", "than", "that", "the", "their", "then", "there",
+            "these", "they", "this", "those", "to", "too", "very", "was",
+            "we", "were", "what", "when", "where", "which", "who", "why",
+            "will", "with", "would", "you", "your",
+        }
+    )
+
+
+def _light_stem(word: str) -> str:
+    """Normalize common English plurals and verb suffixes on plain words."""
+    if len(word) < 5 or not word.isalpha():
+        return word
+    if word.endswith("ies") and len(word) > 5:
+        return f"{word[:-3]}y"
+    if word.endswith("ing") and len(word) > 6:
+        return word[:-3]
+    if word.endswith("ed") and len(word) > 5:
+        return word[:-2]
+    if word.endswith("es") and len(word) > 5:
+        return word[:-2]
+    if word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
+
+
 def tokenize(text: str) -> list[str]:
     """
     Code-aware and multilingual tokenizer.
-    Preserves verbatim snake_case/camelCase identifiers and emits
-    split sub-tokens with diacritic folding for robust matching.
+    Preserves verbatim snake_case/camelCase identifiers, filters English
+    stopwords, and applies light suffix normalization to plain words.
     """
-    # Keep alphanumerics, underscores, and apostrophes together first
     blocks = re.sub(r"[^\w']", " ", text).split()
-
+    stopwords = _get_stopwords()
     tokens: list[str] = []
 
     for block in blocks:
-        # Strip leading/trailing apostrophes and underscores
         block = block.strip("'_")
         if not block:
             continue
 
-        # Add full verbatim block (preserves snake_case & camelCase)
         verbatim = normalize_for_search(block)
-        tokens.append(verbatim)
+        is_identifier = "_" in block or (
+            any(c.isupper() for c in block[1:])
+            and any(c.islower() for c in block)
+        )
+
+        if is_identifier:
+            tokens.append(verbatim)
+        elif verbatim not in stopwords:
+            tokens.append(_light_stem(verbatim))
 
         # Split acronyms: JSONParser -> JSON Parser
         spaced = re.sub(r"(\p{Lu}+)(\p{Lu}\p{Ll})", r"\1 \2", block)
@@ -54,8 +94,12 @@ def tokenize(text: str) -> list[str]:
         if len(sub_tokens) > 1:
             for sub in sub_tokens:
                 norm_sub = normalize_for_search(sub.strip("'"))
-                if norm_sub and norm_sub != verbatim:
-                    tokens.append(norm_sub)
+                if (
+                    norm_sub
+                    and norm_sub not in stopwords
+                    and norm_sub != verbatim
+                ):
+                    tokens.append(_light_stem(norm_sub))
 
     return tokens
 

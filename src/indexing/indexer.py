@@ -45,25 +45,50 @@ def check_writable(output_dir: Path, err_cls: type[Exception]) -> None:
         ) from None
 
 
+def _extract_md_breadcrumbs(prefix_lines: list[str]) -> str:
+    """Build active Markdown heading hierarchy, ignoring code fences."""
+    # Heading Hierarchy + Field Boosting
+    stack: list[tuple[int, str]] = []
+    in_fence = False
+
+    for line in prefix_lines:
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence or not stripped.startswith("#"):
+            continue
+
+        hashes = len(stripped) - len(stripped.lstrip("#"))
+        title = stripped[hashes:].strip()
+        if 1 <= hashes <= 6 and title:
+            while stack and stack[-1][0] >= hashes:
+                stack.pop()
+            stack.append((hashes, title))
+
+    return " > ".join(title for _, title in stack)
+
+
 def _extract_context_header(
     text: str,
     start: int,
     suffix: str,
     stored_path: str,
 ) -> str:
-    """Build a metadata header with file path and nearest heading/symbol."""
-
-    # Contextual Indexing (Path + Heading/Symbol Injection)
+    """Build a metadata header with file path and heading/symbol context."""
+    # Heading Hierarchy + Field Boosting
     header_parts = [f"File: {stored_path}"]
     prefix_lines = text[:start].splitlines()
 
     if suffix in {".md", ".rst"}:
-        for line in reversed(prefix_lines):
-            stripped = line.strip()
-            if stripped.startswith("#"):
-                header_parts.append(f"Section: {stripped}")
-                break
-    elif suffix == ".py":
+        breadcrumbs = _extract_md_breadcrumbs(prefix_lines)
+        if breadcrumbs:
+            header_parts.append(f"Section: {breadcrumbs}")
+        # Boost doc path and heading hierarchy (BM25F-style)
+        header = "\n".join(header_parts)
+        return f"{header}\n{header}"
+
+    if suffix == ".py":
         for line in reversed(prefix_lines):
             stripped = line.strip()
             if stripped.startswith(("class ", "def ", "async def ")):
