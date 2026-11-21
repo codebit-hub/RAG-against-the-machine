@@ -845,12 +845,125 @@ Implemented with Bonus 2.
 
 4. Caching: cache the index and query results to speed up cold start and repeated queries.
 
+Index Cache (cold-start speedup): Saves a binary pickle mirror (bm25_index.pkl) next to bm25_index.json, validated against the JSON file's modification timestamp and byte size. Loading a binary pickle is typically 5–10× faster than parsing a large JSON index, and it also holds an in-memory reference that Bonus
 
+
+Test:
+make lint && make lint-strict
+uv run python -m src.retrieval.cache
+
+time uv run python -m src search "How to enable tp and kv cache?" --k=5
+time uv run python -m src search "How to enable tp and kv cache?" --k=5
+
+
+
+uv run python -m src.retrieval.cache
+
+Cache hit: [('doc_a_0_100', 12.34)]
+
+
+time uv run python -m src search "How to enable tp and kv cache?" --k=5
+
+[1] Score: 17.0359 | File: data/raw/vllm-0.10.1/docs/getting_started/installation/cpu.md (7105-9095)
+[2] Score: 16.9965 | File: data/raw/vllm-0.10.1/docs/features/quantization/quantized_kvcache.md (0-1963)
+[3] Score: 16.5711 | File: data/raw/vllm-0.10.1/vllm/config/__init__.py (156759-158758)
+[4] Score: 16.2801 | File: data/raw/vllm-0.10.1/vllm/distributed/kv_transfer/kv_connector/v1/nixl_connector.py (38137-40136)
+[5] Score: 16.1385 | File: data/raw/vllm-0.10.1/docs/features/automatic_prefix_caching.md (0-1565)
+
+real	0m5.481s
+user	0m5.715s
+sys	0m0.655s
+
+
+time uv run python -m src search "How to enable tp and kv cache?" --k=5
+
+[1] Score: 17.0359 | File: data/raw/vllm-0.10.1/docs/getting_started/installation/cpu.md (7105-9095)
+[2] Score: 16.9965 | File: data/raw/vllm-0.10.1/docs/features/quantization/quantized_kvcache.md (0-1963)
+[3] Score: 16.5711 | File: data/raw/vllm-0.10.1/vllm/config/__init__.py (156759-158758)
+[4] Score: 16.2801 | File: data/raw/vllm-0.10.1/vllm/distributed/kv_transfer/kv_connector/v1/nixl_connector.py (38137-40136)
+[5] Score: 16.1385 | File: data/raw/vllm-0.10.1/docs/features/automatic_prefix_caching.md (0-1565)
+
+real	0m3.803s
+user	0m4.226s
+sys	0m0.466s
+
+
+time uv run python -m src search "How to enable tp and kv cache?" --k=5
+ls -lh data/processed/
+
+[1] Score: 17.0359 | File: data/raw/vllm-0.10.1/docs/getting_started/installation/cpu.md (7105-9095)
+[2] Score: 16.9965 | File: data/raw/vllm-0.10.1/docs/features/quantization/quantized_kvcache.md (0-1963)
+[3] Score: 16.5711 | File: data/raw/vllm-0.10.1/vllm/config/__init__.py (156759-158758)
+[4] Score: 16.2801 | File: data/raw/vllm-0.10.1/vllm/distributed/kv_transfer/kv_connector/v1/nixl_connector.py (38137-40136)
+[5] Score: 16.1385 | File: data/raw/vllm-0.10.1/docs/features/automatic_prefix_caching.md (0-1565)
+
+real	0m3.856s
+user	0m4.243s
+sys	0m0.406s
+total 203M
+-rw-rw-r-- 1 denis denis 161M Nov 20 23:04 bm25_index.json
+-rw-rw-r-- 1 denis denis  17M Nov 21 12:10 bm25_index.pkl
+-rw-rw-r-- 1 denis denis   29 Nov 21 12:10 bm25_index.sig
+-rw-rw-r-- 1 denis denis  566 Nov 21 12:10 query_cache.json
+drwxrwxr-x 2 denis denis 4.0K Nov 19 11:49 test_empty
+-rw-rw-r-- 1 denis denis  25M Nov 20 17:12 vector_embeddings.npy
+-rw-rw-r-- 1 denis denis 1.3M Nov 20 17:12 vector_metadata.json
+
+
+That caching speedup is clear: bm25_index.pkl (17 MB vs. 161 MB JSON) cut cold-start search time from 5.48s → 3.80s, and query_cache.json is now active.
 
 
 
 5. Local HTTP API: expose querying the index and answering questions over a small local HTTP API, so the system can be driven by something other than the CLI.
 
+(Local HTTP API) will reuse directly.Query Cache (repeated-query speedup): Persists a bounded query_cache.json in index_dir, keyed by a SHA-256 hash of (query, k, hybrid, expand, k1, b, index_signature). Repeated queries return immediately, and any index rebuild automatically invalidates stale entries.
+
+
+1. Backend: FastAPI + Uvicorn (Zero Global Variables)Why FastAPI: It natively uses your existing pydantic models for request/response validation, automatically generates interactive /docs (Swagger UI) for easy peer-evaluation demos, and keeps the BM25Index warm in RAM via IndexCache so API queries return in milliseconds.   No global variables: Encapsulate all state (ConfigManager, IndexCache, QueryCache, optional VectorIndex/SemanticEmbedder, and loaded generators) inside a RAGService class created inside a create_app(...) factory function.CLI entry point: Add a serve command to Fire_CLI in src/main.py so the server starts with:
+
+
+uv run python -m src serve --host=127.0.0.1 --port=8000
+
+
+Step 1: Install Dependencies
+Bash
+uv add fastapi uvicorn
+
+Step 2: Create Pluggable LLM Registry (src/generation/registry.py)
+This isolates LLM backends behind a Protocol so adding Gemini or OpenAI later only requires registering one new class—zero changes to the API routes or UI.
+
+Step 3: Create FastAPI Server (src/api/__init__.py & src/api/server.py)
+Create an empty src/api/__init__.py file, then create src/api/server.py (zero global variables—all state lives inside RAGService instantiated by create_app()):
+
+Step 4: Create Responsive Google-Style UI (src/api/static/index.html)
+Create directory src/api/static/ and save this self-contained, mobile-first web UI with a slide-out History drawer (☰), Clear History button, and dynamic Model selector:
+
+
+
+uv run python -m src serve --host=127.0.0.1 --port=8000
+
+uv run python -m src serve --host=127.0.0.1 --port=8000
+
+to find a function in a file:
+grep -n "def serve" src/main.py
+
+Fixes:
+1. Dark/Light theme
+2. Make the logo link
+3. Home reset button
+
+
+Full control of the program via web UI was not implemented. It required reindexing, path validation, live progress reporting and particularly thread-safe hot reloading, which would be an overshot for this project.
+
+Web UI will be strictly read-only for searching and answering: zero thread-safety risks, zero reindexing overhead and full project compliance.
+
+
+Web UI Enhancements
+Hybrid Balance: wight shifting for lexical/semantic weights
+Scope filter: all, docs, code
+Bypass Cache: use cache
+BM25 k1 and b variables
+Context Budget: 1000/2000/4000
 
 
 
@@ -859,7 +972,46 @@ Implemented with Bonus 2.
 
 
 
+Final Test Sequence:
+# 1. Clean previous artifacts
+rm -rf data/processed/* data/output/*
 
+# 2. Full index with Contextual Headers, Dual-Form Tokenizer, & Semantic Embeddings (Bonus 1)
+uv run python -m src index --max_chunk_size=2000 --semantic=True
+
+# 3. Verify Incremental Indexing (Bonus 3 — should finish in <1s)
+uv run python -m src index --max_chunk_size=2000 --semantic=True
+
+# 4. Run Rerank-First Hybrid Search over both datasets (Bonus 2)
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True
+
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True
+
+# 5. Evaluate final Recall@k with moulinette-ubuntu
+./moulinette-ubuntu evaluate_student_search_results \
+  data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+  data/datasets/AnsweredQuestions/dataset_docs_public.json \
+  --k=10 --max_context_length=2000
+
+./moulinette-ubuntu evaluate_student_search_results \
+  data/output/search_results/UnansweredQuestions/dataset_code_public.json \
+  data/datasets/AnsweredQuestions/dataset_code_public.json \
+  --k=10 --max_context_length=2000
+
+# 6. Verify Query Expansion (Bonus) and Caching speedup (Bonus 4)
+time uv run python -m src search "How to enable tp and kv cache?" --k=5 --expand=True
+time uv run python -m src search "How to enable tp and kv cache?" --k=5 --expand=True
+
+# 7. Launch Local HTTP API & Web UI (Bonus 5)
+uv run python -m src serve --host=127.0.0.1 --port=8000
 
 
 

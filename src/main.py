@@ -65,6 +65,7 @@ from src.retrieval.hybrid import search_hybrid
 from src.retrieval.query_expansion import QueryExpander
 from src.dataset_runner import run_answer_dataset, run_search_dataset
 from src.generation.prompts import build_context_string, ContextBuildError
+from src.retrieval.cache import IndexCache, QueryCache
 
 
 class CLIError(Exception):
@@ -103,6 +104,7 @@ class Fire_CLI:
         self.allowed_exts: set[str] = {
             ext.lower() for ext in self.cfg.get("allowed_extensions")
         }
+        self.index_cache = IndexCache()
 
     def _warn(self, msg: str) -> None:
         """Print warnings safely to stderr."""
@@ -177,7 +179,7 @@ class Fire_CLI:
         index_path = index_dir / "bm25_index.json"
 
         try:
-            return BM25Index.load(index_path)
+            return self.index_cache.load_bm25(index_dir)
 
         except FileNotFoundError:
             raise CLIError(
@@ -298,25 +300,38 @@ class Fire_CLI:
             QueryExpander().expand(query_str) if expand else query_str
         )
 
+        index_sig = IndexCache.file_signature(
+            target_index_dir / "bm25_index.json"
+        )
+        q_cache = QueryCache(target_index_dir / "query_cache.json")
+        cache_key = q_cache.make_key(
+            query_str, top_k, hybrid, expand, k1, b, index_sig
+        )
+        cached_results = q_cache.get(cache_key)
+
         try:
-            semantic_pair = (
-                self._load_semantic(target_index_dir) if hybrid else None
-            )
-            if semantic_pair is not None:
-                v_index, embedder = semantic_pair
-                results = search_hybrid(
-                    search_query,
-                    bm25_index,
-                    v_index,
-                    embedder,
-                    k=top_k,
-                    k1=k1,
-                    b=b,
-                )
+            if cached_results is not None:
+                results = cached_results
             else:
-                results = search_bm25(
-                    search_query, bm25_index, top_k=top_k, k1=k1, b=b
+                semantic_pair = (
+                    self._load_semantic(target_index_dir) if hybrid else None
                 )
+                if semantic_pair is not None:
+                    v_index, embedder = semantic_pair
+                    results = search_hybrid(
+                        search_query,
+                        bm25_index,
+                        v_index,
+                        embedder,
+                        k=top_k,
+                        k1=k1,
+                        b=b,
+                    )
+                else:
+                    results = search_bm25(
+                        search_query, bm25_index, top_k=top_k, k1=k1, b=b
+                    )
+                q_cache.set(cache_key, results)
         except Exception as err:
             raise CLIError(f"Search failed: {err}") from None
 
@@ -502,6 +517,36 @@ class Fire_CLI:
             err_cls=CLIError,
         )
         print(f"Saved student_search_results_and_answer to '{out_file}'.")
+
+    def serve(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 8000,
+        corpus_path: str | None = None,
+        index_dir: str | None = None,
+    ) -> None:
+        """Start the local HTTP API and web UI server."""
+        target_corpus = self._resolve_path(
+            corpus_path, self.corpus_path, "corpus_path"
+        )
+        self._validate_dir(target_corpus, "Corpus directory")
+
+        target_index_dir = self._resolve_path(
+            index_dir, self.index_dir, "index_dir"
+        )
+        self._validate_dir(target_index_dir, "Index directory")
+
+        valid_port = self._validate_positive_int(port, 8000, "port")
+
+        from src.api.server import run_server
+
+        run_server(
+            cfg=self.cfg,
+            corpus_path=target_corpus,
+            index_dir=target_index_dir,
+            host=str(host),
+            port=valid_port,
+        )
 
 
 def main() -> None:
