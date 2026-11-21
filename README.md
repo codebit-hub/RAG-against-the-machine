@@ -958,12 +958,98 @@ Full control of the program via web UI was not implemented. It required reindexi
 Web UI will be strictly read-only for searching and answering: zero thread-safety risks, zero reindexing overhead and full project compliance.
 
 
-Web UI Enhancements
+Web UI Enhancements (implemented)
 Hybrid Balance: wight shifting for lexical/semantic weights
 Scope filter: all, docs, code
 Bypass Cache: use cache
 BM25 k1 and b variables
 Context Budget: 1000/2000/4000
+
+
+
+
+Output after Bonus 5 Completed
+rm -rf data/processed/* data/output/*
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src index --max_chunk_size=2000 --semantic=True
+Traversing: 100%|████████████████████████████████████| 2621/2621 [00:00<00:00, 5693.43file/s]
+Chunking: 100%|██████████████████████████████████████| 2621/2621 [00:00<00:00, 2813.37file/s]
+Tokenizing: 100%|██████████████████████████████████| 16408/16408 [01:03<00:00, 257.55chunk/s]
+Loading weights: 100%|███████████████████████████████████| 103/103 [00:00<00:00, 5114.76it/s]
+Embedding: 100%|████████████████████████████████████████| 513/513 [20:53<00:00,  2.44s/batch]
+Ingestion complete! Indexed 16408 chunks under data/processed
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src index --max_chunk_size=2000 --semantic=True
+Traversing: 100%|████████████████████████████████████| 2621/2621 [00:00<00:00, 6361.84file/s]
+No files modified. Index is up to date.
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True
+Loading weights: 100%|███████████████████████████████████| 103/103 [00:00<00:00, 5424.85it/s]
+Searching Dataset: 100%|███████████████████████████████████| 100/100 [00:04<00:00, 20.64it/s]
+Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_docs_public.json'.
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions \
+  --hybrid=True
+Loading weights: 100%|███████████████████████████████████| 103/103 [00:00<00:00, 4665.52it/s]
+Searching Dataset: 100%|█████████████████████████████████████| 99/99 [00:06<00:00, 15.00it/s]
+Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_code_public.json'.
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results \
+  data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+  data/datasets/AnsweredQuestions/dataset_docs_public.json \
+  --k=10 --max_context_length=2000
+Student data is valid: True
+Total number of questions: 100
+Total number of questions with sources: 100
+Total number of questions with student sources: 100
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 100
+📈 Recall@1: 0.610 (61.0%)
+📈 Recall@3: 0.770 (77.0%)
+📈 Recall@5: 0.830 (83.0%)
+📈 Recall@10: 0.850 (85.0%)
+{'recall@1': 0.61, 'recall@3': 0.77, 'recall@5': 0.83, 'recall@10': 0.85}
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results \
+  data/output/search_results/UnansweredQuestions/dataset_code_public.json \
+  data/datasets/AnsweredQuestions/dataset_code_public.json \
+  --k=10 --max_context_length=2000
+Student data is valid: True
+Total number of questions: 99
+Total number of questions with sources: 99
+Total number of questions with student sources: 99
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 99
+📈 Recall@1: 0.556 (55.6%)
+📈 Recall@3: 0.747 (74.7%)
+📈 Recall@5: 0.798 (79.8%)
+📈 Recall@10: 0.859 (85.9%)
+{'recall@1': 0.5555555555555556, 'recall@3': 0.7474747474747475, 'recall@5': 0.797979797979798, 'recall@10': 0.8585858585858586}
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ time uv run python -m src search "How to enable tp and kv cache?" --k=5 --expand=True
+[1] Score: 26.8652 | File: data/raw/vllm-0.10.1/vllm/model_executor/models/stablelm.py (3525-5524)
+[2] Score: 24.6860 | File: data/raw/vllm-0.10.1/vllm/distributed/kv_transfer/kv_lookup_buffer/base.py (1156-3155)
+[3] Score: 24.4541 | File: data/raw/vllm-0.10.1/vllm/model_executor/models/granitemoehybrid.py (9382-11381)
+[4] Score: 24.3617 | File: data/raw/vllm-0.10.1/vllm/attention/ops/rocm_aiter_paged_attn.py (349-2348)
+[5] Score: 23.8428 | File: data/raw/vllm-0.10.1/vllm/attention/ops/paged_attn.py (1172-3171)
+
+real	0m4.143s
+user	0m4.604s
+sys	0m0.423s
+(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ time uv run python -m src search "How to enable tp and kv cache?" --k=5 --expand=True
+[1] Score: 26.8652 | File: data/raw/vllm-0.10.1/vllm/model_executor/models/stablelm.py (3525-5524)
+[2] Score: 24.6860 | File: data/raw/vllm-0.10.1/vllm/distributed/kv_transfer/kv_lookup_buffer/base.py (1156-3155)
+[3] Score: 24.4541 | File: data/raw/vllm-0.10.1/vllm/model_executor/models/granitemoehybrid.py (9382-11381)
+[4] Score: 24.3617 | File: data/raw/vllm-0.10.1/vllm/attention/ops/rocm_aiter_paged_attn.py (349-2348)
+[5] Score: 23.8428 | File: data/raw/vllm-0.10.1/vllm/attention/ops/paged_attn.py (1172-3171)
+
+real	0m4.023s
+user	0m4.434s
+sys	0m0.432s
 
 
 

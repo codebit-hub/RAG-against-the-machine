@@ -234,6 +234,41 @@
       font-size: 13px;
       color: var(--text);
     }
+    .advanced-box {
+      margin-top: 10px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    body.has-results .advanced-box { text-align: left; }
+    .advanced-box summary {
+      cursor: pointer;
+      display: inline-block;
+      padding: 4px 8px;
+      user-select: none;
+    }
+    .advanced-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      justify-content: center;
+      align-items: center;
+      margin-top: 10px;
+      padding: 10px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    body.has-results .advanced-grid { justify-content: flex-start; }
+    .advanced-grid input[type="number"] {
+      width: 58px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 6px;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12px;
+    }
     .btn-row {
       display: flex;
       gap: 10px;
@@ -348,10 +383,40 @@
             <option value="10">10</option>
           </select>
         </label>
+        <label>Scope:
+          <select id="scopeSelect">
+            <option value="all" selected>All</option>
+            <option value="docs">Docs</option>
+            <option value="code">Code</option>
+          </select>
+        </label>
         <label>Model:
           <select id="modelSelect"></select>
         </label>
       </div>
+      <details class="advanced-box">
+        <summary>Advanced options</summary>
+        <div class="advanced-grid">
+          <label>BM25 weight:
+            <input type="range" id="lexWeight" min="0.50" max="0.95" step="0.05" value="0.75" />
+            <span id="lexWeightVal">0.75</span>
+          </label>
+          <label>k1:
+            <input type="number" id="k1Input" min="0.5" max="3.0" step="0.1" value="1.5" />
+          </label>
+          <label>b:
+            <input type="number" id="bInput" min="0.0" max="1.0" step="0.05" value="0.75" />
+          </label>
+          <label>Context:
+            <select id="ctxSelect">
+              <option value="1000">1000</option>
+              <option value="2000" selected>2000</option>
+              <option value="4000">4000</option>
+            </select>
+          </label>
+          <label><input type="checkbox" id="cacheToggle" checked /> Use cache</label>
+        </div>
+      </details>
       <div class="btn-row">
         <button type="submit" class="btn btn-primary" data-mode="search">Search</button>
         <button type="submit" class="btn" data-mode="answer">Search &amp; Answer</button>
@@ -394,6 +459,11 @@
 
     const THEME_KEY = "rag_theme_v1";
     const themeBtn = document.getElementById("themeBtn");
+    const lexWeight = document.getElementById("lexWeight");
+    const lexWeightVal = document.getElementById("lexWeightVal");
+    lexWeight.addEventListener("input", () => {
+      lexWeightVal.textContent = parseFloat(lexWeight.value).toFixed(2);
+    });
 
     function applyTheme(isDark) {
       document.body.classList.toggle("dark", isDark);
@@ -418,7 +488,7 @@
     applyTheme(localStorage.getItem(THEME_KEY) === "dark");
     renderHistory();
     loadModels();
-    
+
     function renderHistory() {
       const items = loadHistory();
       historyList.innerHTML = "";
@@ -481,9 +551,19 @@
         query,
         k: parseInt(document.getElementById("kSelect").value, 10),
         hybrid: document.getElementById("hybridToggle").checked,
-        expand: document.getElementById("expandToggle").checked
+        expand: document.getElementById("expandToggle").checked,
+        scope: document.getElementById("scopeSelect").value,
+        lexical_weight: parseFloat(document.getElementById("lexWeight").value),
+        k1: parseFloat(document.getElementById("k1Input").value),
+        b: parseFloat(document.getElementById("bInput").value),
+        use_cache: document.getElementById("cacheToggle").checked
       };
-      if (mode === "answer") payload.model = modelSelect.value || "local";
+      if (mode === "answer") {
+        payload.model = modelSelect.value || "local";
+        payload.max_context_chars = parseInt(
+          document.getElementById("ctxSelect").value, 10
+        );
+      }
 
       try {
         const t0 = performance.now();

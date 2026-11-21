@@ -4,6 +4,7 @@ Built with FastAPI and Uvicorn using a zero-global-state factory pattern.
 """
 
 from pathlib import Path
+from typing import Literal
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
@@ -33,6 +34,11 @@ class SearchRequest(BaseModel):
     k: int = Field(default=5, ge=1, le=50)
     hybrid: bool = False
     expand: bool = False
+    scope: Literal["all", "docs", "code"] = "all"
+    lexical_weight: float = Field(default=0.75, ge=0.5, le=0.95)
+    k1: float = Field(default=1.5, ge=0.5, le=3.0)
+    b: float = Field(default=0.75, ge=0.0, le=1.0)
+    use_cache: bool = True
 
 
 class SourceItem(BaseModel):
@@ -62,6 +68,12 @@ class AnswerRequest(BaseModel):
     hybrid: bool = False
     expand: bool = False
     model: str = "local"
+    scope: Literal["all", "docs", "code"] = "all"
+    lexical_weight: float = Field(default=0.75, ge=0.5, le=0.95)
+    k1: float = Field(default=1.5, ge=0.5, le=3.0)
+    b: float = Field(default=0.75, ge=0.0, le=1.0)
+    use_cache: bool = True
+    max_context_chars: int = Field(default=2000, ge=500, le=8000)
 
 
 class AnswerResponse(BaseModel):
@@ -157,51 +169,80 @@ class RAGService:
         except OSError:
             return ""
 
+    @staticmethod
+    def _matches_scope(file_path: str, scope: str) -> bool:
+        """Return True if file_path matches the requested scope filter."""
+        if scope == "all":
+            return True
+        is_doc = Path(file_path).suffix.lower() in {".md", ".rst", ".txt"}
+        return is_doc if scope == "docs" else not is_doc
+
     def _run_retrieval(
         self,
         query: str,
         top_k: int,
         hybrid: bool,
         expand: bool,
+        scope: str = "all",
+        lexical_weight: float = 0.75,
+        k1: float = 1.5,
+        b: float = 0.75,
+        use_cache: bool = True,
     ) -> tuple[list[tuple[str, float]], BM25Index, bool]:
-        """Execute lexical or hybrid retrieval with query caching."""
+        """Execute lexical or hybrid retrieval with optional caching."""
         bm25_index = self._get_bm25()
         cleaned = query.strip()
         if not cleaned or not tokenize(cleaned):
             return [], bm25_index, False
 
-        k1 = float(self.cfg.get("bm25_k1"))
-        b = float(self.cfg.get("bm25_b"))
         sig = IndexCache.file_signature(
             self.index_dir / "bm25_index.json"
         )
+        scoped_sig = f"{sig}|{scope}|{lexical_weight:.2f}"
         key = self.query_cache.make_key(
-            cleaned, top_k, hybrid, expand, k1, b, sig
+            cleaned, top_k, hybrid, expand, k1, b, scoped_sig
         )
-        cached = self.query_cache.get(key)
-        if cached is not None:
-            return cached, bm25_index, True
+        if use_cache:
+            cached = self.query_cache.get(key)
+            if cached is not None:
+                return cached, bm25_index, True
 
         search_q = self.expander.expand(cleaned) if expand else cleaned
         sem_pair = self._get_semantic() if hybrid else None
+        fetch_k = min(top_k * 5, 100) if scope != "all" else top_k
 
         if sem_pair is not None:
             v_index, embedder = sem_pair
+            sem_weight = round(1.0 - lexical_weight, 4)
             hits = search_hybrid(
                 search_q,
                 bm25_index,
                 v_index,
                 embedder,
-                k=top_k,
+                k=fetch_k,
+                lexical_weight=lexical_weight,
+                semantic_weight=sem_weight,
                 k1=k1,
                 b=b,
             )
         else:
             hits = search_bm25(
-                search_q, bm25_index, top_k=top_k, k1=k1, b=b
+                search_q, bm25_index, top_k=fetch_k, k1=k1, b=b
             )
 
-        self.query_cache.set(key, hits)
+        if scope != "all":
+            filtered: list[tuple[str, float]] = []
+            for cid, score in hits:
+                meta = bm25_index.chunk_metadata.get(cid, {})
+                f_path = str(meta.get("file_path", ""))
+                if self._matches_scope(f_path, scope):
+                    filtered.append((cid, score))
+                if len(filtered) >= top_k:
+                    break
+            hits = filtered
+
+        if use_cache:
+            self.query_cache.set(key, hits)
         return hits, bm25_index, False
 
     def _format_sources(
@@ -231,7 +272,15 @@ class RAGService:
     def search(self, req: SearchRequest) -> SearchResponse:
         """Handle POST /search."""
         hits, bm25_index, was_cached = self._run_retrieval(
-            req.query, req.k, req.hybrid, req.expand
+            req.query,
+            req.k,
+            req.hybrid,
+            req.expand,
+            scope=req.scope,
+            lexical_weight=req.lexical_weight,
+            k1=req.k1,
+            b=req.b,
+            use_cache=req.use_cache,
         )
         return SearchResponse(
             query=req.query.strip(),
@@ -242,7 +291,15 @@ class RAGService:
     def answer(self, req: AnswerRequest) -> AnswerResponse:
         """Handle POST /answer."""
         hits, bm25_index, _ = self._run_retrieval(
-            req.query, req.k, req.hybrid, req.expand
+            req.query,
+            req.k,
+            req.hybrid,
+            req.expand,
+            scope=req.scope,
+            lexical_weight=req.lexical_weight,
+            k1=req.k1,
+            b=req.b,
+            use_cache=req.use_cache,
         )
         sources = self._format_sources(hits, bm25_index)
         if not hits:
@@ -255,10 +312,12 @@ class RAGService:
                 sources=[],
             )
 
-        max_chars = int(self.cfg.get("max_context_chars"))
         try:
             context = build_context_string(
-                hits, bm25_index, self.corpus_path, max_chars
+                hits,
+                bm25_index,
+                self.corpus_path,
+                req.max_context_chars,
             )
             backend = self.registry.get_backend(req.model)
             answer_text = backend.generate_answer(
