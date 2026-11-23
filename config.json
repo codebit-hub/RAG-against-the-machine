@@ -28,7 +28,7 @@
     // bm25_b: length normalization (must be between 0.0 and 1.0)
     "default_top_k": 5,
     "bm25_k1": 1.5,
-    "bm25_b": 0.75,
+    "bm25_b": 0.45,
 
     # 5. LLM Generation
     // model_id: connected LLMs

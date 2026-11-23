@@ -94,27 +94,50 @@ def search_hybrid(
     min_bm25 = min(score for _, score in lexical_hits)
     span = max_bm25 - min_bm25
 
-    reranked: list[tuple[str, float]] = []
-    for cid, bm25_score in lexical_hits:
-        norm_bm25 = (
-            (bm25_score - min_bm25) / span if span > 0.0 else 1.0
-        )
+    raw_cos: list[float] = []
+    for cid, _ in lexical_hits:
         idx = id_to_idx.get(cid)
         if idx is not None:
             cos_sim = float(
                 np.dot(vector_index.embeddings[idx], q_vec[0])
             )
-            cos_clamped = max(0.0, cos_sim)
+            raw_cos.append(max(0.0, cos_sim))
         else:
-            cos_clamped = 0.0
+            raw_cos.append(0.0)
 
+    max_cos = max(raw_cos)
+    min_cos = min(raw_cos)
+    cos_span = max_cos - min_cos
+
+    reranked: list[tuple[str, float]] = []
+    for (cid, bm25_score), cos_val in zip(lexical_hits, raw_cos):
+        norm_bm25 = (
+            (bm25_score - min_bm25) / span if span > 0.0 else 1.0
+        )
+        norm_cos = (
+            (cos_val - min_cos) / cos_span if cos_span > 0.0 else 0.0
+        )
         blended = (
-            lexical_weight * norm_bm25 + semantic_weight * cos_clamped
+            lexical_weight * norm_bm25 + semantic_weight * norm_cos
         )
         reranked.append((cid, blended))
 
     reranked.sort(key=lambda item: item[1], reverse=True)
     return reranked[:k]
+
+    # selected: list[tuple[str, float]] = []
+    # file_counts: dict[str, int] = {}
+    # pool_top = reranked[: max(k * 3, 15)]
+    # for cid, score in pool_top:
+    #     meta = bm25_index.chunk_metadata.get(cid, {})
+    #     f_path = str(meta.get("file_path", ""))
+    #     seen = file_counts.get(f_path, 0)
+    #     adjusted = score * (0.93 ** seen)
+    #     file_counts[f_path] = seen + 1
+    #     selected.append((cid, adjusted))
+
+    # selected.sort(key=lambda item: item[1], reverse=True)
+    # return selected[:k]
 
 
 # def search_hybrid(

@@ -37,6 +37,10 @@ Priority    |   Model ID    |   Role1   |
 (If you explicitly pass --model=local, it skips remote tiers and runs offline immediately.)
 
 
+data/output/scripts/analyze_misses.py is a diagnostic failure-mode auditor that joins your predicted search results against the ground-truth dataset by question_id and prints every question where none of your top-5 retrieved spans overlap with the expected answer span.
+
+
+
 ## Instructions
 Provide relevant information on compilation, installation and execusion...
 
@@ -108,6 +112,53 @@ Provide concise, itemized techinical information in subsections on the following
 • Example usage: Provide clear examples of running your system
 • Explain what could be improved:
     1. As an option, Multi-languagal search and retrieval. Now it is optimized for English language.
+    There is huge normalization and optimization in tokanization which is highly langauge specific. It means that there should be applied highly specific normalization for each additional language that the user is envisaged to be searching with.
+
+• Recall Performance Optimization
+* **Failure-Mode Diagnostics (`data/output/scripts/analyze_misses.py`)**
+* Joined `AnsweredQuestions` ground truth with `StudentSearchResults` by `question_id` at `k=5` using file-path and character-span overlap.
+* Isolated four root causes: intra-file chunk ranking, sibling-filename lexical collisions, unit-test/code TF dominance over Markdown, and tokenizer/cosine scaling mismatches.
+
+
+* **Syntax-Aware Chunking & Metadata Field Boosting (`src/indexing/chunking.py`, `src/indexing/indexer.py`)**
+* Split Markdown on fence-safe `#`/`##`/`###` boundaries and Python on `class`/`def`/`async def` boundaries (`max_chunk_size=2000`, `overlap=200`).
+* Prepended `File:` and `Section:` heading breadcrumbs (doubled for `.md`/`.rst`) and `Symbol:` signatures for `.py` to apply BM25F-style field weighting.
+
+
+* **Code-Aware Tokenization & Stemming Fixes (`src/indexing/tokenizer.py`)**
+* Preserved verbatim `snake_case`/`camelCase` identifiers alongside split sub-tokens, `NFKD` diacritic folding, and English stopword filtering.
+* Added trailing double-consonant collapsing (`_collapse_double_consonant`) after `-ing`/`-ed` stripping so `"embedding"` stems to `"embed"` instead of `"embedd"` (matching `LLM.embed()`).
+* Added regex joining (`\b([A-Za-z]{2,})-(\d+)\b`) to emit `gpt2` from `"GPT-2"`, aligning prose queries with identifiers like `GPT2LMHeadModel`.
+
+
+* **BM25 Coverage, Test Penalty & IDF Stem Precision (`src/retrieval/search.py`)**
+* Added unique query-term coverage multiplier (`1.0 + 0.30 * coverage`) to prioritize chunks matching distinct query terms over single-term repetition.
+* Applied soft downweight (`0.65x`) to `/tests/` and `tests/` paths unless `"test"`/`"tests"` appears in the query, preventing unit tests from crowding out docs and source files.
+* Added IDF-weighted, precision-squared filename-stem boost (`1.0 + 0.20 * min(idf_weight, 2.5) * (stem_precision ** 2)`) to resolve sibling collisions (e.g., `data_parallel_deployment.md` over `expert_parallel_deployment.md`).
+
+
+* **Rerank-First Hybrid Fusion & Cosine Normalization (`src/retrieval/hybrid.py`)**
+* Retained rerank-first candidate pooling (`pool_k = max(k * 5, 50)`) with `0.75` lexical / `0.25` semantic linear blending over parallel RRF after empirical RRF regression testing.
+* Min-max normalized `all-MiniLM-L6-v2` cosine similarities across the top-50 candidate pool (`(cos_val - min_cos) / cos_span`) to match the `[0, 1]` BM25 range and eliminate ~15x semantic compression.
+* Removed per-file rank decay (`0.93 ** seen`) after confirming it penalized valid multi-chunk hits inside long documentation files.
+
+
+* **BM25 Length Normalization Tuning (`config.json`)**
+* Benchmarked `bm25_b` at `0.75`, `0.60`, and `0.45`; locked `"bm25_b": 0.45` to prevent short stub chunks from outranking detailed documentation sections under `moulinette`'s `--max_context_length=2000` budget.
+
+
+* **Cross-Encoder Ablation (`src/retrieval/reranker.py`)**
+* Benchmarked `cross-encoder/ms-marco-MiniLM-L-6-v2` (`--rerank=True`) and disabled it by default (`--rerank=False`) after it reduced Code `Recall@1` by 12.2% (`55.6%` $\rightarrow$ `43.4%`) and added ~5 min CPU latency per dataset.
+
+
+* **Final Recall Performance (`moulinette-ubuntu`, `--k=10 --max_context_length=2000`, `--hybrid=True`)**
+* **Docs (`100` questions):** `Recall@1`: **63.0%** | `Recall@3`: **83.0%** | `Recall@5`: **89.0%** (91.0% raw top-5 before 2,000-char context truncation) | `Recall@10`: **94.0%** (up from 89.0%)
+* **Code (`99` questions):** `Recall@1`: **58.6%** (up from 55.6%) | `Recall@3`: **81.8%** (up from 72.7%) | `Recall@5`: **84.8%** (up from 78.8%) | `Recall@10`: **91.9%** (up from 88.9%)
+
+
+
+
+
 
 
 
@@ -758,10 +809,10 @@ Tokenizing: 100%|█████████████████████
 Loading weights: 100%|█████████████████████████████| 103/103 [00:00<00:00, 4978.49it/s]
 Embedding: 100%|██████████████████████████████████| 513/513 [18:18<00:00,  2.14s/batch]
 Ingestion complete! Indexed 16408 chunks under data/processed
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src index --max_chunk_size=2000 --semantic=True
+(rag) \n\n uv run python -m src index --max_chunk_size=2000 --semantic=True
 Traversing: 100%|██████████████████████████████| 2621/2621 [00:00<00:00, 6186.70file/s]
 No files modified. Index is up to date.
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset \
+(rag) \n\n uv run python -m src search_dataset \
   --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
   --k=10 \
   --save_directory=data/output/search_results/UnansweredQuestions \
@@ -769,7 +820,7 @@ No files modified. Index is up to date.
 Loading weights: 100%|█████████████████████████████| 103/103 [00:00<00:00, 5910.70it/s]
 Searching Dataset: 100%|█████████████████████████████| 100/100 [00:13<00:00,  7.43it/s]
 Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_docs_public.json'.
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset \
+(rag) \n\n uv run python -m src search_dataset \
   --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
   --k=10 \
   --save_directory=data/output/search_results/UnansweredQuestions \
@@ -777,7 +828,7 @@ Saved student_search_results to 'data/output/search_results/UnansweredQuestions/
 Loading weights: 100%|█████████████████████████████| 103/103 [00:00<00:00, 5613.77it/s]
 Searching Dataset: 100%|███████████████████████████████| 99/99 [00:14<00:00,  6.62it/s]
 Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_code_public.json'.
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results \
+(rag) \n\n ./moulinette-ubuntu evaluate_student_search_results \
   data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
   data/datasets/AnsweredQuestions/dataset_docs_public.json \
   --k=10 --max_context_length=2000
@@ -794,7 +845,7 @@ Total number of questions with student sources: 100
 📈 Recall@5: 0.680 (68.0%)
 📈 Recall@10: 0.760 (76.0%)
 {'recall@1': 0.44, 'recall@3': 0.59, 'recall@5': 0.68, 'recall@10': 0.76}
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ ./moulinette-ubuntu evaluate_student_search_results \
+(rag) \n\n ./moulinette-ubuntu evaluate_student_search_results \
   data/output/search_results/UnansweredQuestions/dataset_code_public.json \
   data/datasets/AnsweredQuestions/dataset_code_public.json \
   --k=10 --max_context_length=2000
@@ -1066,17 +1117,17 @@ Context Budget: 1000/2000/4000
 
 Output after Bonus 5 Completed
 rm -rf data/processed/* data/output/*
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src index --max_chunk_size=2000 --semantic=True
+(rag) \n\n uv run python -m src index --max_chunk_size=2000 --semantic=True
 Traversing: 100%|████████████████████████████████████| 2621/2621 [00:00<00:00, 5693.43file/s]
 Chunking: 100%|██████████████████████████████████████| 2621/2621 [00:00<00:00, 2813.37file/s]
 Tokenizing: 100%|██████████████████████████████████| 16408/16408 [01:03<00:00, 257.55chunk/s]
 Loading weights: 100%|███████████████████████████████████| 103/103 [00:00<00:00, 5114.76it/s]
 Embedding: 100%|████████████████████████████████████████| 513/513 [20:53<00:00,  2.44s/batch]
 Ingestion complete! Indexed 16408 chunks under data/processed
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src index --max_chunk_size=2000 --semantic=True
+(rag) \n\n uv run python -m src index --max_chunk_size=2000 --semantic=True
 Traversing: 100%|████████████████████████████████████| 2621/2621 [00:00<00:00, 6361.84file/s]
 No files modified. Index is up to date.
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset \
+(rag) \n\n uv run python -m src search_dataset \
   --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
   --k=10 \
   --save_directory=data/output/search_results/UnansweredQuestions \
@@ -1084,7 +1135,7 @@ No files modified. Index is up to date.
 Loading weights: 100%|███████████████████████████████████| 103/103 [00:00<00:00, 5424.85it/s]
 Searching Dataset: 100%|███████████████████████████████████| 100/100 [00:04<00:00, 20.64it/s]
 Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_docs_public.json'.
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ uv run python -m src search_dataset \
+(rag) \n\n uv run python -m src search_dataset \
   --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
   --k=10 \
   --save_directory=data/output/search_results/UnansweredQuestions \
@@ -1132,7 +1183,7 @@ Total number of questions with student sources: 99
 📈 Recall@5: 0.798 (79.8%)
 📈 Recall@10: 0.859 (85.9%)
 {'recall@1': 0.5555555555555556, 'recall@3': 0.7474747474747475, 'recall@5': 0.797979797979798, 'recall@10': 0.8585858585858586}
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ time uv run python -m src search "How to enable tp and kv cache?" --k=5 --expand=True
+(rag) \n\n time uv run python -m src search "How to enable tp and kv cache?" --k=5 --expand=True
 [1] Score: 26.8652 | File: data/raw/vllm-0.10.1/vllm/model_executor/models/stablelm.py (3525-5524)
 [2] Score: 24.6860 | File: data/raw/vllm-0.10.1/vllm/distributed/kv_transfer/kv_lookup_buffer/base.py (1156-3155)
 [3] Score: 24.4541 | File: data/raw/vllm-0.10.1/vllm/model_executor/models/granitemoehybrid.py (9382-11381)
@@ -1142,7 +1193,7 @@ Total number of questions with student sources: 99
 real	0m4.143s
 user	0m4.604s
 sys	0m0.423s
-(rag) denis@debian:~/PROJECTS/ML04/RAG/Code_$ time uv run python -m src search "How to enable tp and kv cache?" --k=5 --expand=True
+(rag) \n\n time uv run python -m src search "How to enable tp and kv cache?" --k=5 --expand=True
 [1] Score: 26.8652 | File: data/raw/vllm-0.10.1/vllm/model_executor/models/stablelm.py (3525-5524)
 [2] Score: 24.6860 | File: data/raw/vllm-0.10.1/vllm/distributed/kv_transfer/kv_lookup_buffer/base.py (1156-3155)
 [3] Score: 24.4541 | File: data/raw/vllm-0.10.1/vllm/model_executor/models/granitemoehybrid.py (9382-11381)
@@ -1511,15 +1562,237 @@ Recall on code:
 - Docs Recall@10 Is Now 91.0%: Four of the remaining Docs misses are already inside your top 10 (ranks 6–10), just shy of the top 5.
 
 
+Findings:
+- Cosine Similarity Is Under-Scaled in search_hybrid() (Q3, Q4, Q82, Q98)
+In src/retrieval/hybrid.py, norm_bm25 is min-max normalized across [0.0, 1.0] (a full 1.0 spread), while cos_clamped is raw cosine similarity from all-MiniLM-L6-v2 (which only varies between ~0.45 and ~0.65 across top-50 candidates—a 0.20 spread). Multiplied by 0.75 and 0.25, BM25 has a 0.75 range while semantic similarity only has a ~0.05 range (15x weaker), so embeddings barely break ties on conceptual docs questions.
+
+- Single-File Flooding & Equal-Weight Stem Boosts (Q75, Q90, Q7)
+- Tokenization bug
+    * Double-consonant stemming: _light_stem() turns "embedding" into "embedd" (len > 6 + -ing), which fails to match LLM.embed() in Q3 (pooling_models.md).
+
+    * Hyphenated model names: "GPT-2" splits into ["gpt", "2"], whereas supported_models.md uses GPT2LMHeadModel → ["gpt2", "lm", "head", "model"] (Q65).
+
+- Code Files Crowding Out Docs on API Queries (Q5, Q18, Q85, Q98)
+    Because .py files repeat exact identifiers (mm_kwargs, lora, chat_templates) with higher term frequency than Markdown prose, .py files still take 3–4 of the top-5 slots on API-focused docs questions.
+
+
+Fix:
+- Min-max normalize cosine scores + soft per-file decay (0.93 ** seen)
+- IDF-weighted filename stem boost + stronger tests/ downweight (0.65)
+- Collapse doubled consonants after -ing/-ed (embedd→embed) + emit joined hyphen-digit tokens (GPT-2→gpt2)
+
+Outcome:
+recall on docs:
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 100
+📈 Recall@1: 0.690 (69.0%)
+📈 Recall@3: 0.810 (81.0%)
+📈 Recall@5: 0.860 (86.0%)
+📈 Recall@10: 0.920 (92.0%)
+
+recall on code:
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 99
+📈 Recall@1: 0.586 (58.6%)
+📈 Recall@3: 0.808 (80.8%)
+📈 Recall@5: 0.869 (86.9%)
+📈 Recall@10: 0.909 (90.9%)
+
+The tokenizer and normalized cosine scaling pushed Docs Recall@1 up to 69.0% (+4.0%) and Recall@10 up to 92.0%, while Code stayed steady at 90.9% Recall@10.
+
+Recall 86/87
+
+- Per-file decay (0.93 ** seen) hurt same-file misses: 7 of your 13 misses (Q7, Q18, Q42, Q65, Q73, Q75, Q90) already have the exact target file in the top 5, with the right chunk sitting in ranks 6–10. Penalizing 0.93 ** seen pushed later chunks of the same file further down (causing Q73 and Q6 to slip out of top 5).
+
+- Repeated topic words beat distinct query-term coverage: In Q73 ("minimum vLLM version required for P2P NCCL connector"), overview chunks that repeat p2p and nccl many times outscored the actual answer chunk that matches minimum + version + p2p_nccl_connector. Rewarding unique query-term coverage fixes this across all same-file misses.
+
+- Unmatched stem tokens in similar filenames: In Q75, data_parallel_deployment.md matched 3/3 stem tokens (100%), whereas expert_parallel_deployment.md matched only 2/3 (expert was unmatched). Weighting by stem precision separates them cleanly.
+
+
+
+Recall: 87/86.9  94/91
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 100
+📈 Recall@1: 0.680 (68.0%)
+📈 Recall@3: 0.840 (84.0%)
+📈 Recall@5: 0.870 (87.0%)
+📈 Recall@10: 0.940 (94.0%)
+
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 99
+📈 Recall@1: 0.586 (58.6%)
+📈 Recall@3: 0.808 (80.8%)
+📈 Recall@5: 0.869 (86.9%)
+📈 Recall@10: 0.909 (90.9%)
 
 
 
 
+Another test after small twiking
+"bm25_b": 0.45,
+Recall: 89/84 94/91
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 100
+📈 Recall@1: 0.630 (63.0%)
+📈 Recall@3: 0.830 (83.0%)
+📈 Recall@5: 0.890 (89.0%)
+📈 Recall@10: 0.940 (94.0%)
+
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 99
+📈 Recall@1: 0.586 (58.6%)
+📈 Recall@3: 0.818 (81.8%)
+📈 Recall@5: 0.848 (84.8%)
+📈 Recall@10: 0.919 (91.9%)
 
 
 
 
+Another test after small twiking
+"bm25_b": 0.60,
 
+Recall: 87/83 94/91
+
+Recall:
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 100
+📈 Recall@1: 0.660 (66.0%)
+📈 Recall@3: 0.830 (83.0%)
+📈 Recall@5: 0.870 (87.0%)
+📈 Recall@10: 0.940 (94.0%)
+
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 99
+📈 Recall@1: 0.586 (58.6%)
+📈 Recall@3: 0.808 (80.8%)
+📈 Recall@5: 0.838 (83.8%)
+📈 Recall@10: 0.919 (91.9%)
+
+
+
+Final rerun with:
+"bm25_b": 0.45,
+
+Recall: 89/84.8 94/91.9
+
+
+./moulinette-ubuntu evaluate_student_search_results   data/output/search_results/UnansweredQuestions/dataset_docs_public.json   data/datasets/AnsweredQuestions/dataset_docs_public.json   --k=10 --max_context_length=2000
+Student data is valid: True
+Total number of questions: 100
+Total number of questions with sources: 100
+Total number of questions with student sources: 100
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 100
+📈 Recall@1: 0.630 (63.0%)
+📈 Recall@3: 0.830 (83.0%)
+📈 Recall@5: 0.890 (89.0%)
+📈 Recall@10: 0.940 (94.0%)
+{'recall@1': 0.63, 'recall@3': 0.83, 'recall@5': 0.89, 'recall@10': 0.94}
+\n\n ./moulinette-ubuntu evaluate_student_search_results   data/output/search_results/UnansweredQuestions/dataset_code_public.json   data/datasets/AnsweredQuestions/dataset_code_public.json   --k=10 --max_context_length=2000
+Student data is valid: True
+Total number of questions: 99
+Total number of questions with sources: 99
+Total number of questions with student sources: 99
+
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 99
+📈 Recall@1: 0.586 (58.6%)
+📈 Recall@3: 0.818 (81.8%)
+📈 Recall@5: 0.848 (84.8%)
+📈 Recall@10: 0.919 (91.9%)
+{'recall@1': 0.5858585858585859, 'recall@3': 0.8181818181818182, 'recall@5': 0.8484848484848485, 'recall@10': 0.9191919191919192}
+
+uv run python data/output/scripts/analyze_misses.py
+
+[Miss #1 | Q3] What method does vLLM's LLM class provide for generating embedding vectors from prompts?
+  TRUTH : ['data/raw/vllm-0.10.1/docs/models/pooling_models.md (3619-4765)']
+  TOP 1 : data/raw/vllm-0.10.1/docs/models/generative_models.md (943-2651)
+  TOP 2 : data/raw/vllm-0.10.1/docs/getting_started/quickstart.md (1991-3863)
+  TOP 3 : data/raw/vllm-0.10.1/docs/getting_started/quickstart.md (3596-5138)
+  TOP 4 : data/raw/vllm-0.10.1/vllm/entrypoints/llm.py (51698-53697)
+  TOP 5 : data/raw/vllm-0.10.1/docs/features/spec_decode.md (620-2595)
+
+[Miss #2 | Q7] How is the number of placeholder feature tokens for an image calculated in vLLM's multimodal implementation?
+  TRUTH : ['data/raw/vllm-0.10.1/docs/contributing/model/multimodal.md (9837-11737)']
+  TOP 1 : data/raw/vllm-0.10.1/docs/contributing/model/multimodal.md (6389-8196)
+  TOP 2 : data/raw/vllm-0.10.1/docs/contributing/model/multimodal.md (7423-8991)
+  TOP 3 : data/raw/vllm-0.10.1/docs/design/mm_processing.md (543-1485)
+  TOP 4 : data/raw/vllm-0.10.1/vllm/multimodal/processing.py (8269-10268)
+  TOP 5 : data/raw/vllm-0.10.1/vllm/multimodal/processing.py (6533-8268)
+
+[Miss #3 | Q18] What is the fastest matrix multiplication kernel in vLLM's torch compile autotuning for an 8x2048 by 2048x3072 matrix multiplication?
+  TRUTH : ['data/raw/vllm-0.10.1/docs/design/torch_compile.md (10307-12199)']
+  TOP 1 : data/raw/vllm-0.10.1/vllm/_custom_ops.py (30272-31891)
+  TOP 2 : data/raw/vllm-0.10.1/vllm/_custom_ops.py (36050-37378)
+  TOP 3 : data/raw/vllm-0.10.1/docs/design/torch_compile.md (12199-12744)
+  TOP 4 : data/raw/vllm-0.10.1/vllm/model_executor/layers/fused_moe/moe_align_block_size.py (256-2255)
+  TOP 5 : data/raw/vllm-0.10.1/vllm/_custom_ops.py (34205-36049)
+
+[Miss #4 | Q42] Which model architectures support tensor parallelism in vLLM for the Llama family of models?
+  TRUTH : ['data/raw/vllm-0.10.1/docs/models/supported_models.md (17942-19791)']
+  TOP 1 : data/raw/vllm-0.10.1/docs/configuration/optimization.md (4250-5041)
+  TOP 2 : data/raw/vllm-0.10.1/docs/configuration/optimization.md (5042-5718)
+  TOP 3 : data/raw/vllm-0.10.1/docs/models/supported_models.md (30672-32657)
+  TOP 4 : data/raw/vllm-0.10.1/docs/features/quantization/gguf.md (0-1831)
+  TOP 5 : data/raw/vllm-0.10.1/docs/serving/parallelism_scaling.md (2951-4286)
+
+[Miss #5 | Q76] What CUDA architectures are supported for Marlin MOE kernels in vLLM?
+  TRUTH : ['data/raw/vllm-0.10.1/CMakeLists.txt (32779-34672)']
+  TOP 1 : data/raw/vllm-0.10.1/CMakeLists.txt (34860-36834)
+  TOP 2 : data/raw/vllm-0.10.1/vllm/model_executor/layers/quantization/utils/nvfp4_moe_support.py (0-1989)
+  TOP 3 : data/raw/vllm-0.10.1/CMakeLists.txt (12195-14190)
+  TOP 4 : data/raw/vllm-0.10.1/vllm/model_executor/layers/quantization/kernels/mixed_precision/marlin.py (805-2804)
+  TOP 5 : data/raw/vllm-0.10.1/vllm/model_executor/layers/quantization/kernels/mixed_precision/marlin.py (0-804)
+
+[Miss #6 | Q82] What are the two ways to format input when making requests to vLLM's classify endpoint?
+  TRUTH : ['data/raw/vllm-0.10.1/docs/serving/openai_compatible_server.md (16632-18629)']
+  TOP 1 : data/raw/vllm-0.10.1/docs/features/reasoning_outputs.md (1673-3269)
+  TOP 2 : data/raw/vllm-0.10.1/examples/online_serving/opentelemetry/README.md (0-1935)
+  TOP 3 : data/raw/vllm-0.10.1/docs/features/disagg_prefill.md (4986-5892)
+  TOP 4 : data/raw/vllm-0.10.1/docs/features/structured_outputs.md (1847-3648)
+  TOP 5 : data/raw/vllm-0.10.1/vllm/entrypoints/llm.py (55298-57297)
+
+[Miss #7 | Q85] Which vLLM model architectures support LoRA fine-tuning?
+  TRUTH : ['data/raw/vllm-0.10.1/docs/models/supported_models.md (12654-14537)']
+  TOP 1 : data/raw/vllm-0.10.1/vllm/lora/models.py (0-1886)
+  TOP 2 : data/raw/vllm-0.10.1/docs/features/lora.md (0-1881)
+  TOP 3 : data/raw/vllm-0.10.1/vllm/lora/models.py (13608-15607)
+  TOP 4 : data/raw/vllm-0.10.1/docs/features/lora.md (4075-4694)
+  TOP 5 : data/raw/vllm-0.10.1/docs/features/lora.md (6100-8079)
+
+[Miss #8 | Q90] What OpenAI APIs are supported by vLLM's OpenAI-compatible server?
+  TRUTH : ['data/raw/vllm-0.10.1/docs/serving/openai_compatible_server.md (7569-9381)']
+  TOP 1 : data/raw/vllm-0.10.1/docs/serving/openai_compatible_server.md (1953-3933)
+  TOP 2 : data/raw/vllm-0.10.1/docs/serving/openai_compatible_server.md (3007-3959)
+  TOP 3 : data/raw/vllm-0.10.1/docs/serving/openai_compatible_server.md (3960-5898)
+  TOP 4 : data/raw/vllm-0.10.1/docs/getting_started/quickstart.md (9263-10779)
+  TOP 5 : data/raw/vllm-0.10.1/docs/serving/openai_compatible_server.md (0-1952)
+
+[Miss #9 | Q91] Where can I find a complete example of structured outputs in vLLM online serving?
+  TRUTH : ['data/raw/vllm-0.10.1/docs/features/structured_outputs.md (5461-5535)']
+  TOP 1 : data/raw/vllm-0.10.1/docs/features/structured_outputs.md (311-2299)
+  TOP 2 : data/raw/vllm-0.10.1/docs/features/structured_outputs.md (10855-11963)
+  TOP 3 : data/raw/vllm-0.10.1/examples/online_serving/structured_outputs/README.md (0-991)
+  TOP 4 : data/raw/vllm-0.10.1/docs/features/structured_outputs.md (1847-3648)
+  TOP 5 : data/raw/vllm-0.10.1/docs/features/structured_outputs.md (5537-6680)
+
+Total misses at Recall@5: 9 / 100
 
 
 
@@ -1565,6 +1838,12 @@ time uv run python -m src search "How to enable tp and kv cache?" --k=5 --expand
 
 # 7. Launch Local HTTP API & Web UI (Bonus 5)
 uv run python -m src serve --host=127.0.0.1 --port=8000
+
+
+
+# 8. Test Misses
+uv run python data/output/scripts/analyze_misses.py
+
 
 
 

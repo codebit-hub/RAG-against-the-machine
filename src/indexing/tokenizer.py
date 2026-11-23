@@ -39,6 +39,19 @@ def _get_stopwords() -> frozenset[str]:
     )
 
 
+def _collapse_double_consonant(stem: str) -> str:
+    """Collapse doubled trailing consonant after suffix stripping."""
+    # Collapse doubled trailing consonants in _light_stem()
+    # (embedding → embed, running → run, formatted → format):
+    if (
+        len(stem) >= 4
+        and stem[-1] == stem[-2]
+        and stem[-1] not in {"l", "s", "z"}
+    ):
+        return stem[:-1]
+    return stem
+
+
 def _light_stem(word: str) -> str:
     """Normalize common English plurals and verb suffixes on plain words."""
     if len(word) < 5 or not word.isalpha():
@@ -46,9 +59,9 @@ def _light_stem(word: str) -> str:
     if word.endswith("ies") and len(word) > 5:
         return f"{word[:-3]}y"
     if word.endswith("ing") and len(word) > 6:
-        return word[:-3]
+        return _collapse_double_consonant(word[:-3])
     if word.endswith("ed") and len(word) > 5:
-        return word[:-2]
+        return _collapse_double_consonant(word[:-2])
     if word.endswith("es") and len(word) > 5:
         return word[:-2]
     if word.endswith("s") and not word.endswith(("ss", "us", "is")):
@@ -100,6 +113,13 @@ def tokenize(text: str) -> list[str]:
                     and norm_sub != verbatim
                 ):
                     tokens.append(_light_stem(norm_sub))
+
+    for match in re.finditer(r"\b([A-Za-z]{2,})-(\d+)\b", text):
+        joined = normalize_for_search(
+            f"{match.group(1)}{match.group(2)}"
+        )
+        if joined not in tokens:
+            tokens.append(joined)
 
     return tokens
 

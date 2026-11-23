@@ -51,6 +51,7 @@ def search_bm25(
     safe_avgdl = max(index.avgdl, 1.0)
 
     scores: dict[str, float] = {}
+    matched_terms: dict[str, set[str]] = {}
 
     for token in query_tokens:
         # Check: Omit terms that have zero matching in chunks
@@ -74,13 +75,23 @@ def search_bm25(
             # to that chunk’s BM25 scores total
             if chunk_id not in scores:
                 scores[chunk_id] = 0.0
+                matched_terms[chunk_id] = set()
             scores[chunk_id] += term_score
+            matched_terms[chunk_id].add(token)
 
-    # Apply filename-stem boost and soft downweight for unit tests
+    # Apply query-term coverage, filename-stem precision, and test penalty
     query_token_set = set(query_tokens)
+    num_unique_q = max(len(query_token_set), 1)
     wants_tests = "test" in query_token_set or "tests" in query_token_set
+    max_q_idf = max(
+        (index.idf.get(t, 0.0) for t in query_token_set), default=1.0
+    )
+    safe_max_idf = max(max_q_idf, 1e-6)
 
     for chunk_id in list(scores.keys()):
+        coverage = len(matched_terms.get(chunk_id, ())) / num_unique_q
+        scores[chunk_id] *= 1.0 + 0.30 * coverage
+
         meta = index.chunk_metadata.get(chunk_id, {})
         file_path = str(meta.get("file_path", ""))
         if not file_path:
@@ -89,13 +100,22 @@ def search_bm25(
         if not wants_tests and (
             "/tests/" in file_path or file_path.startswith("tests/")
         ):
-            scores[chunk_id] *= 0.7
+            scores[chunk_id] *= 0.65
 
         stem_tokens = set(tokenize(Path(file_path).stem))
-        if stem_tokens:
-            overlap_count = len(query_token_set & stem_tokens)
-            if overlap_count > 0:
-                scores[chunk_id] *= 1.0 + 0.12 * min(overlap_count, 3)
+        matched_stem = query_token_set & stem_tokens
+        if matched_stem and stem_tokens:
+            stem_precision = len(matched_stem) / len(stem_tokens)
+            idf_weight = sum(
+                index.idf.get(t, 0.0) / safe_max_idf
+                for t in matched_stem
+            )
+            boost = (
+                0.20
+                * min(idf_weight, 2.5)
+                * (stem_precision ** 2)
+            )
+            scores[chunk_id] *= 1.0 + boost
 
     # Sort descending by score
     ranked_results = sorted(scores.items(), key=lambda x: x[1], reverse=True)
