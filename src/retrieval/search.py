@@ -76,6 +76,27 @@ def search_bm25(
                 scores[chunk_id] = 0.0
             scores[chunk_id] += term_score
 
+    # Apply filename-stem boost and soft downweight for unit tests
+    query_token_set = set(query_tokens)
+    wants_tests = "test" in query_token_set or "tests" in query_token_set
+
+    for chunk_id in list(scores.keys()):
+        meta = index.chunk_metadata.get(chunk_id, {})
+        file_path = str(meta.get("file_path", ""))
+        if not file_path:
+            continue
+
+        if not wants_tests and (
+            "/tests/" in file_path or file_path.startswith("tests/")
+        ):
+            scores[chunk_id] *= 0.7
+
+        stem_tokens = set(tokenize(Path(file_path).stem))
+        if stem_tokens:
+            overlap_count = len(query_token_set & stem_tokens)
+            if overlap_count > 0:
+                scores[chunk_id] *= 1.0 + 0.12 * min(overlap_count, 3)
+
     # Sort descending by score
     ranked_results = sorted(scores.items(), key=lambda x: x[1], reverse=True)
 

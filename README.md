@@ -19,6 +19,11 @@ List bonus features and performance stats
 Unicode support
 
 
+sentence-transformers/all-MiniLM-L6-v2 (Bi-Encoder): Used in your config.json (embed_model_name) for VectorIndex. It encodes queries and chunks independently into 384-dimensional vectors for fast cosine-similarity search.
+
+
+cross-encoder/ms-marco-MiniLM-L-6-v2 (Cross-Encoder): Used in your src/retrieval/reranker.py when --rerank=True. It does not produce embeddings—it takes a (query, chunk) pair jointly and outputs a single relevance score, trained on MS MARCO web passages.
+
 Gemini tires
 
 Using the same GEMINI_API_KEY, you can cascade across separate Google serving pools before falling back to your local model.
@@ -1444,6 +1449,78 @@ uv run python -m src answer_dataset \
 
 
 ## Trouble-Shooting Recall Round 2
+
+Your analyze_misses.py output is very clear: you only need 3–4 of these 12 misses to cross 90% Recall@5 on docs, and 8 of the 12 misses fall into just three concrete failure patterns visible in your code.
+
+1. Filename and path signal is weak in scoring
+    - IDF without filename boost.
+    - Data length normalization omits higher priority but longer documents.
+
+    Fix:
+    Add Filename/Path Stem Boost in search.py
+
+2. Cross-encoder reranking isn't used
+    - Right file found, but incorrect chunk was used.
+    Fix:
+    Soft Downweight for tests/ Paths in search.py
+
+3. Code files crowding out docs files.
+    - top-k results are all py files.
+    - code files repeat the exact identifiers
+    Fix:
+    True Parallel Hybrid (BM25 + Dense RRF) in hybrid.py
+
+4. Incorrect tokanization of model names with numbers
+    - GPT2LMHeadModel > ["gpt2", "lm", "head", "model"]. Because gpt ≠ gpt2, the exact model name never matches.
+    Fix:
+    Add Overlap Between Markdown Sections in chunking.py
+
+
+
+Turning on --rerank=True worsned recall:
+on Docs Recall@5 (87% → 88%), but dropped Code Recall@1 by 12.2% (55.6% → 43.4%) and Code Recall@10 by 3.0% (88.9% → 85.9%), while adding ~5 minutes per dataset on CPU.
+
+Fixes:
+1. Add filename=stem Boost + soft tests/ downweight
+
+
+Use Rerank-First Linear Score Blending instead of True Parallel RRF
+
+Test:
+Recall on docs:
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 100
+📈 Recall@1: 0.650 (65.0%)
+📈 Recall@3: 0.820 (82.0%)
+📈 Recall@5: 0.870 (87.0%)
+📈 Recall@10: 0.910 (91.0%)
+
+
+Recall on code:
+🎯 Evaluation Results
+========================================
+📊 Questions evaluated: 99
+📈 Recall@1: 0.586 (58.6%)
+📈 Recall@3: 0.808 (80.8%)
+📈 Recall@5: 0.869 (86.9%)
+📈 Recall@10: 0.909 (90.9%)
+
+- Huge Code Win: Downweighting tests/ and boosting filename stems gave Code +8.1% on both Recall@3 and Recall@5, bringing Code almost level with Docs (86.9% vs 87.0%).
+
+- Docs Recall@10 Is Now 91.0%: Four of the remaining Docs misses are already inside your top 10 (ranks 6–10), just shy of the top 5.
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
