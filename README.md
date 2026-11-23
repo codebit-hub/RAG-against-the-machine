@@ -1,18 +1,15 @@
-*This project has been created as part
-of the 42 curriculum by dporhomo*
+*This project has been created as part of the 42 curriculum by dporhomo.*
 
 # RAG-against-the-machine
 
 ## Description
-Clearly and briefly in few sentences describe the project...
 
-### Goal
-Describe project's goal...
+### Objective
 
 Retrieval-Augmented Generation: ingest and index a codebase, retrieve the most relevant snippets for a question, hand them to a small local model to generate a grounded answer, and measure retrieval quality with recall@k.
 
 ### Overview
-Provide itemized technical overview.
+At first, the goal was to create a AI-enhanced search engine connected to a local LLM and a large local knowledge base. The retrieved searches will be served to the LLM that will generate natural well-grounded answer, i.e retrieval augmented answer generation.
 
 #### Mandatory Features
 List mandatory features and performance stats
@@ -20,6 +17,20 @@ List mandatory features and performance stats
 #### Bonus Features
 List bonus features and performance stats
 Unicode support
+
+
+Gemini tires
+
+Using the same GEMINI_API_KEY, you can cascade across separate Google serving pools before falling back to your local model.
+
+Recommended Fallback Chain
+Priority    |   Model ID    |   Role1   |
+(Primary)   |gemini-3.8-flash | Strongest Flash model for coding and technical RAG|
+2 (Tier 2)  |gemini-3.6-flash | Stable previous-gen Flash on a separate serving pool|
+3 (Tier 3)  |gemini-3.5-flash-lite | High-throughput, low-cost Flash-Lite tier4 |
+(Final)     |local (Qwen/Qwen3-0.6B) | 100% offline fallback when all remote tiers are down|
+(If you explicitly pass --model=local, it skips remote tiers and runs offline immediately.)
+
 
 ## Instructions
 Provide relevant information on compilation, installation and execusion...
@@ -1316,6 +1327,123 @@ Recall on docs:
 Recall on code:
 📈 Recall@5: 0.788 (78.8%)
 📈 Recall@10: 0.889 (88.9%)
+
+
+Gemini Integration
+
+Advantages
+
+1. Stateless vs Growning History
+A chat window resends the entire conversation history (plus any uploaded files) on every turn, easily consuming 10,000–50,000+ input tokens per message in a long session. Your RAG plugin is stateless: each call sends only a short system prompt, your single question, and the exact top-$k$ retrieved spans capped by max_context_chars (2,000 chars ≈ 500–600 tokens).
+
+
+2. Zero Tokens for Pure Search
+BM25 + hybrid retrieval runs 100% locally. You only spend API tokens when you explicitly trigger Search & Answer (or src answer) function.
+
+
+3. Higher Answer Quality: A 0.6B local model (Qwen3-0.6B) struggles to synthesize complex code or multi-chunk docs. gemini-2.5-flash follows strict grounding instructions accurately and explains code cleanly.
+
+4.  Fast & Light on CPU/RAM: Offloading generation to the API keeps your laptop's RAM and CPU free and typically returns answers in 1–2 seconds instead of tens of seconds.
+
+5. Predictable Cost Control: Your existing max_context_chars setting (in config.json and the Web UI's Advanced options) acts as a hard ceiling on input tokens per request.
+
+6. Offline Fallback Intact: "local" remains the default backend, so the project still works 100% offline with zero API key required.
+
+
+Testing
+Issues:
+* LLM hallucinating and overflowing the max context window, producing no final answer.
+* Enabling toggling between a full context reply and outputing of the final answer only.
+* 503 Unavailable service (503 (overloaded) and 429 (rate limit) errors).
+    A 503 UNAVAILABLE on a paid pay-as-you-go key is normal during traffic spikes on newer models—pay-as-you-go shares dynamic capacity pools rather than reserving dedicated throughput. Most 503 spikes clear within a few seconds, which is why production API clients always pair a request timeout with automatic retries and exponential backoff.
+    1. xponential Backoff with Jitter (Primary Fix): Automatically retry transient 503 (overloaded) and 429 (rate limit) errors 2–3 times with increasing delays (1.5s → 3s → 6s plus small random jitter) before failing.
+    2. Explicit Fallback Model or Local Mode: Because LLMRegistry already supports "local" and any gemini-* ID, you can either pass a different Gemini tier via --model=... when one pool is busy, or fall back to --model=local offline.
+
+Gemini tires
+
+Using the same GEMINI_API_KEY, you can cascade across separate Google serving pools before falling back to your local model.
+
+Recommended Fallback Chain
+Priority    |   Model ID    |   Role1   |
+(Primary)   |gemini-3.8-flash | Strongest Flash model for coding and technical RAG|
+2 (Tier 2)  |gemini-3.6-flash | Stable previous-gen Flash on a separate serving pool|
+3 (Tier 3)  |gemini-3.5-flash-lite | High-throughput, low-cost Flash-Lite tier4 |
+(Final)     |local (Qwen/Qwen3-0.6B) | 100% offline fallback when all remote tiers are down|
+(If you explicitly pass --model=local, it skips remote tiers and runs offline immediately.)
+
+
+uv run python -m src serve --host=127.0.0.1 --port=8000
+INFO:     Started server process [56864]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:51818 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51818 - "GET /models HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51826 - "GET /models HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51826 - "GET /favicon.ico HTTP/1.1" 404 Not Found
+Loading weights: 100%|█████████████████████████████████| 103/103 [00:00<00:00, 5416.96it/s]
+Warning: Tier 'gemini-3.8-flash' is unavailable (Gemini API request failed: 504 DEADLINE_EXCEEDED. {'error': {'code': 504, 'message': 'Deadline expired before operation could complete.', 'status': 'DEADLINE_EXCEEDED'}}).
+
+Clamping to 'gemini-3.6-flash'...
+INFO:     127.0.0.1:48750 - "POST /answer HTTP/1.1" 200 OK
+
+
+
+
+
+
+clean run from Fire-CLI:
+uv run python -m src answer "How do I enable LoRA?" --hybrid=True --model=gemini-3.8-flash
+
+clean run from Server:
+uv run python -m src serve --host=127.0.0.1 --port=8000
+
+run with .env:
+uv run --env-file .env python -m src serve --host=127.0.0.1 --port=8000
+
+uv run python -m src serve --host=127.0.0.1 --port=8000
+
+# Clean final answer + sources
+uv run python -m src answer "How do I enable LoRA?" --hybrid=True --model=gemini-3.8-flash
+
+# Verbose (full context + model reasoning + final answer)
+uv run python -m src answer "How do I enable LoRA?" --hybrid=True --model=gemini-3.8-flash --verbose=True
+
+# Local Qwen verbose
+uv run python -m src answer "How do I enable LoRA?" --hybrid=True --model=local --verbose=True
+
+
+
+Batch Testing:
+
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public2.json \
+  --save_directory=data/output/search_results \
+  --hybrid=True
+
+uv run python -m src answer_dataset \
+  --student_search_results_path=data/output/search_results/dataset_code_public2.json \
+  --save_directory=data/output/search_results/AnsweredQuestions \
+  --model=gemini-3.8-flash
+
+or --model=local
+
+# Step 1: Retrieve top-k spans for the 2 test questions
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public2.json \
+  --save_directory=data/output/search_results \
+  --hybrid=True
+
+# Step 2: Batch-answer using Gemini (with tiered fallback to local)
+uv run python -m src answer_dataset \
+  --student_search_results_path=output/search_results/student_search_results.json \
+  --save_directory=output/search_results \
+  --model=gemini-3.8-flash
+
+
+
+
+## Trouble-Shooting Recall Round 2
 
 
 

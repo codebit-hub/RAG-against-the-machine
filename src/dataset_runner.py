@@ -159,6 +159,7 @@ def run_answer_dataset(
     save_directory: Path,
     warn_fn: Callable[[str], None],
     err_cls: type[Exception],
+    model: str = "local",
 ) -> Path:
     """Answers a dataset and save StudentSearchResultsAndAnswer."""
     raw = _read_json(results_path, "Search results", err_cls)
@@ -169,12 +170,14 @@ def run_answer_dataset(
             f"Invalid StudentSearchResults format: {err}"
         ) from None
 
-    from src.generation.generator import LocalGenerator
+    from src.generation.registry import LLMRegistry
 
-    try:
-        generator = LocalGenerator(model_id=str(cfg.get("model_id")))
-    except Exception as err:
-        raise err_cls(f"Failed to initialize LLM: {err}") from None
+    registry = LLMRegistry(str(cfg.get("model_id")))
+
+    # try:
+    #     generator = LocalGenerator(model_id=str(cfg.get("model_id")))
+    # except Exception as err:
+    #     raise err_cls(f"Failed to initialize LLM: {err}") from None
 
     max_chars = int(cfg.get("max_context_chars"))
     answered: list[MinimalAnswer] = []
@@ -196,8 +199,8 @@ def run_answer_dataset(
                 pairs, index, corpus_path, max_chars
             )
             try:
-                answer_text = generator.generate_answer(
-                    item.question, context
+                answer_text, _ = registry.generate_with_fallback(
+                    model, item.question, context, verbose=False
                 )
             except Exception as err:
                 warn_fn(

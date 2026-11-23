@@ -319,9 +319,10 @@ class RAGService:
                 self.corpus_path,
                 req.max_context_chars,
             )
-            backend = self.registry.get_backend(req.model)
-            answer_text = backend.generate_answer(
-                req.query.strip(), context
+            answer_text, used_model = (
+                self.registry.generate_with_fallback(
+                    req.model, req.query.strip(), context
+                )
             )
         except (ContextBuildError, ValueError) as err:
             raise HTTPException(status_code=400, detail=str(err)) from None
@@ -332,7 +333,7 @@ class RAGService:
 
         return AnswerResponse(
             query=req.query.strip(),
-            model=req.model,
+            model=used_model,
             answer=answer_text,
             sources=sources,
         )

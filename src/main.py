@@ -404,81 +404,106 @@ class Fire_CLI:
         index_dir: str | None = None,
         hybrid: bool = False,
         expand: bool = False,
+        model: str = "local",
+        verbose: bool = False,
     ) -> None:
         """Answer a single query based on retrieved context."""
-        query_str = self._validate_query(query)
-        top_k = self._validate_positive_int(
-            k, int(self.cfg.get("default_top_k")), "k"
-        )
+        if not isinstance(query, str) or not query.strip():
+            raise CLIError("Query must be a non-empty string.")
+        query_str = query.strip()
 
-        target_corpus = self._resolve_path(
-            corpus_path, self.corpus_path, "corpus_path"
+        top_k = (
+            int(k)
+            if k is not None
+            else int(self.cfg.get("default_top_k"))
         )
-        self._validate_dir(target_corpus, "Corpus directory")
+        if top_k < 1:
+            raise CLIError("k must be a positive integer.")
 
-        target_index_dir = self._resolve_path(
-            index_dir, self.index_dir, "index_dir"
+        c_path = Path(
+            corpus_path
+            if corpus_path is not None
+            else str(self.cfg.get("default_corpus_path"))
         )
-        bm25_index = self._load_index_safely(target_index_dir)
+        idx_dir = Path(
+            index_dir
+            if index_dir is not None
+            else str(self.cfg.get("default_index_dir"))
+        )
+        index_file = idx_dir / "bm25_index.json"
+        if not index_file.is_file():
+            raise CLIError(
+                f"Index not found at '{index_file}'. Run 'index' first."
+            )
 
+        bm25_index = IndexCache().load_bm25(idx_dir)
         if not tokenize(query_str):
-            self._warn("Query contains no valid searchable tokens.")
             print("I cannot answer this based on the provided context.")
             return
 
         print(f"Searching index for top {top_k} contexts...")
-        k1 = float(self.cfg.get("bm25_k1"))
-        b = float(self.cfg.get("bm25_b"))
-        search_query = (
+        search_q = (
             QueryExpander().expand(query_str) if expand else query_str
         )
+        k1 = float(self.cfg.get("bm25_k1"))
+        b = float(self.cfg.get("bm25_b"))
 
-        try:
-            semantic_pair = (
-                self._load_semantic(target_index_dir) if hybrid else None
+        if hybrid:
+            v_index = VectorIndex.load(idx_dir)
+            embedder = SemanticEmbedder(
+                str(self.cfg.get("embed_model_name"))
             )
-            if semantic_pair is not None:
-                v_index, embedder = semantic_pair
-                results = search_hybrid(
-                    search_query,
-                    bm25_index,
-                    v_index,
-                    embedder,
-                    k=top_k,
-                    k1=k1,
-                    b=b,
-                )
-            else:
-                results = search_bm25(
-                    search_query, bm25_index, top_k=top_k, k1=k1, b=b
-                )
-        except Exception as err:
-            raise CLIError(f"Search failed: {err}") from None
+            hits = search_hybrid(
+                search_q,
+                bm25_index,
+                v_index,
+                embedder,
+                k=top_k,
+                k1=k1,
+                b=b,
+            )
+        else:
+            hits = search_bm25(
+                search_q, bm25_index, top_k=top_k, k1=k1, b=b
+            )
 
-        max_chars = int(self.cfg.get("max_context_chars"))
-        try:
-            context = build_context_string(
-                results, bm25_index, target_corpus, max_chars
-            )
-        except ContextBuildError as err:
-            self._warn(str(err))
+        if not hits:
             print("I cannot answer this based on the provided context.")
             return
 
-        # Lazy import to avoid PyTorch startup lag on index/search commands
-        from src.generation.generator import LocalGenerator
+        print("\nRetrieved Sources:")
+        for rank, (chunk_id, score) in enumerate(hits, start=1):
+            meta = bm25_index.chunk_metadata.get(chunk_id, {})
+            f_path = meta.get("file_path", "unknown")
+            start = meta.get("first_character_index", 0)
+            end = meta.get("last_character_index", 0)
+            print(f"[{rank}] Score: {score:.4f} | {f_path} ({start}-{end})")
 
-        print("Generating answer via local LLM...")
+        max_ctx = int(self.cfg.get("max_context_chars"))
         try:
-            generator = LocalGenerator(
-                model_id=str(self.cfg.get("model_id"))
+            context = build_context_string(
+                hits, bm25_index, c_path, max_ctx
             )
-            answer_text = generator.generate_answer(query_str, context)
+        except ContextBuildError as err:
+            raise CLIError(str(err)) from None
+
+        if verbose:
+            print(f"\n--- Full Context Sent to {model} ---\n{context}\n")
+
+        print(f"\nGenerating answer via {model}...")
+        try:
+            from src.generation.registry import LLMRegistry
+
+            registry = LLMRegistry(str(self.cfg.get("model_id")))
+            answer_text, used_model = registry.generate_with_fallback(
+                str(model), query_str, context, verbose=bool(verbose)
+            )
         except Exception as err:
             raise CLIError(f"Answer generation failed: {err}") from None
 
-        print("\n--- Final Answer ---")
-        print(answer_text)
+        if used_model != str(model):
+            print(f"[Fallback active — answered by: {used_model}]")
+        print(f"\n{answer_text}\n")
 
     def answer_dataset(
         self,
@@ -486,6 +511,7 @@ class Fire_CLI:
         save_directory: str | None = None,
         corpus_path: str | None = None,
         index_dir: str | None = None,
+        model: str = "local",
     ) -> None:
         """Generate answers for a dataset and write JSON output."""
         if student_search_results_path is None:
@@ -517,6 +543,7 @@ class Fire_CLI:
             save_directory=out_dir,
             warn_fn=self._warn,
             err_cls=CLIError,
+            model=str(model),
         )
         print(f"Saved student_search_results_and_answer to '{out_file}'.")
 

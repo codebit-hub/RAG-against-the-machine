@@ -1,21 +1,27 @@
 """
-Pluggable LLM backend registry.
-Supports local Qwen generation now and external API models in the future.
+Pluggable LLM backend registry with tiered fallback support.
+Cascades across Gemini API tiers before falling back to the local LLM.
 """
 
+import sys
 from typing import Protocol
 
 
 class LLMBackend(Protocol):
     """Interface implemented by all local and remote LLM generators."""
 
-    def generate_answer(self, query: str, context: str) -> str:
+    def generate_answer(
+        self,
+        query: str,
+        context: str,
+        verbose: bool = False,
+    ) -> str:
         """Generate a grounded answer from query and retrieved context."""
         ...
 
 
 class LLMRegistry:
-    """Lazily instantiates and caches configured LLM backends."""
+    """Lazily instantiates, caches, and cascades across LLM backends."""
 
     def __init__(self, default_model_id: str) -> None:
         self._default_model_id = default_model_id
@@ -25,9 +31,21 @@ class LLMRegistry:
         """Return available model descriptors for the API and web UI."""
         return [
             {
+                "id": "gemini-3.8-flash",
+                "label": "Gemini 3.8 Flash (API)",
+            },
+            {
+                "id": "gemini-3.6-flash",
+                "label": "Gemini 3.6 Flash (API)",
+            },
+            {
+                "id": "gemini-3.5-flash-lite",
+                "label": "Gemini 3.5 Flash-Lite (API)",
+            },
+            {
                 "id": "local",
                 "label": f"Local ({self._default_model_id})",
-            }
+            },
         ]
 
     def get_backend(self, model_key: str) -> LLMBackend:
@@ -45,4 +63,63 @@ class LLMRegistry:
             self._instances["local"] = backend
             return backend
 
+        if key.startswith("gemini-"):
+            from src.generation.gemini_generator import GeminiGenerator
+
+            gem_backend: LLMBackend = GeminiGenerator(model_id=key)
+            self._instances[key] = gem_backend
+            return gem_backend
+
         raise ValueError(f"Unsupported model backend: '{model_key}'.")
+
+    def _build_fallback_chain(self, primary: str) -> list[str]:
+        """Build ordered list of tiers ending with the local LLM."""
+        key = primary.strip() or "local"
+        if key in {"local", self._default_model_id}:
+            return ["local"]
+
+        default_tiers = [
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+            "gemini-3.5-flash-lite",
+            "local",
+        ]
+        chain = [key]
+        for tier in default_tiers:
+            if tier not in chain:
+                chain.append(tier)
+        return chain
+
+    def generate_with_fallback(
+        self,
+        model_key: str,
+        query: str,
+        context: str,
+        verbose: bool = False,
+    ) -> tuple[str, str]:
+        """
+        Try primary model, warning and clamping to the next tier on failure,
+        all the way down to the local LLM.
+        Returns (answer_text, used_model_key).
+        """
+        chain = self._build_fallback_chain(model_key)
+        last_err: Exception | None = None
+
+        for idx, tier in enumerate(chain):
+            try:
+                backend = self.get_backend(tier)
+                answer = backend.generate_answer(
+                    query, context, verbose=verbose
+                )
+                return answer, tier
+            except Exception as err:
+                last_err = err
+                if idx < len(chain) - 1:
+                    next_tier = chain[idx + 1]
+                    print(
+                        f"Warning: Tier '{tier}' is unavailable ({err}). "
+                        f"\n\nClamping to '{next_tier}'...",
+                        file=sys.stderr,
+                    )
+
+        raise RuntimeError(f"All model tiers failed. Last error: {last_err}")

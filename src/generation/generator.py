@@ -3,7 +3,7 @@ LLM initialization and response generation engine.
     Retrieves HF_HOME path from os.environ and prints it out for validation.
     Sets pipeline object API: task type, model, mapping, precision settings.
         This instantiates pipline and loads chosen LLM model to preset path.
-    Formats a question + context into a prompt.
+    Formats a query + context into a prompt.
     Asks LLM to generate answer.
     Prints the final answer.
     Edge cases:
@@ -35,7 +35,7 @@ class LocalGenerator:
 
         # Load hf_home path
         hf_cache = os.environ.get("HF_HOME", "Default System Cache")
-        print(f"Loading {model_id} via cache: {hf_cache}...")
+        print(f"\nLoading {model_id} via cache: {hf_cache}...")
 
         self.pipeline: Any = pipeline(
             "text-generation",  # e.g. "translation", "sentiment-analysis"
@@ -45,18 +45,19 @@ class LocalGenerator:
         )
 
     def generate_answer(
-            self,
-            question: str,
-            context: str
+        self,
+        query: str,
+        context: str,
+        verbose: bool = False,
     ) -> str:
-        """Feeds formatted context and question to LLM."""
+        """Feeds formatted context and query to LLM."""
 
-        # Prepare formatted messages: question + context
-        message = format_rag_prompt(question, context)
+        # Prepare formatted messages: query + context
+        message = format_rag_prompt(query, context)
 
         # Generate output
         output = self.pipeline(
-            message,             # sys+context+question
+            message,             # sys+context+query
             max_new_tokens=512,   # max output length
             temperature=0.1,      # probable / deterministic
             do_sample=True        # sampling, instead of top_k token
@@ -68,7 +69,7 @@ class LocalGenerator:
         #     "generated_text":
         #       [
         #        {"role": "system", "content": "sys instructions + context"},
-        #        {"role": "user", "content": "user's question"},
+        #        {"role": "user", "content": "user's query"},
         #        {"role": "assistant", "content": "generated LLM's answer"}
         #       ]
         #   }
@@ -76,6 +77,11 @@ class LocalGenerator:
 
         raw_output = str(output[0]["generated_text"][-1]["content"])
 
+        # Option for full answer
+        if verbose:
+            return raw_output.strip()
+
+        # Option for clean final answer only.
         # Strip off <think> block for strict output
         cleaned_output = re.sub(
             r"<think>.*?</think>\n*", "", raw_output, flags=re.DOTALL
@@ -96,10 +102,10 @@ def main() -> None:
         "    print('Hello from the context!')\n"
     )
 
-    question = "What does the hello_world function do?"
+    query = "What does the hello_world function do?"
 
     print("\n--- Generating Answer ---")
-    answer = generator.generate_answer(question, mock_context)
+    answer = generator.generate_answer(query, mock_context)
 
     print("\n--- Final Output ---")
     print(answer)
