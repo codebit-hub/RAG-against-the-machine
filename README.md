@@ -350,8 +350,13 @@ INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
 * [Python Fire Module](https://www.geeksforgeeks.org/python/python-fire-module/) — Automatic CLI generation from Python classes and functions.
 * [Progress Bars in Python (`tqdm`)](https://www.geeksforgeeks.org/python/progress-bars-in-python/) — Terminal progress reporting for indexing and batch evaluation.
 
+### AI Usage
+
+* **Retrieval Tuning & Failure Analysis (`src/retrieval/search.py`, `src/retrieval/hybrid.py`, `src/indexing/tokenizer.py`, `data/output/scripts/analyze_misses.py`):** Used AI to diagnose top-$k$ miss patterns, formulate ranking and tokenization hypotheses (IDF filename-stem precision, unique query-term coverage, `tests/` downweighting, pool-level cosine normalization, consonant collapsing, and hyphen-number token joining), and validate trade-offs against `moulinette-ubuntu` benchmarks.
 
 
+* **Architecture, Fallback & Interface Design (`src/generation/`, `src/api/server.py`, `src/main.py`):** Used AI to structure the multi-tier Gemini fallback chain (`gemini-3.8-flash` $\rightarrow$ `gemini-3.6-flash` $\rightarrow$ `gemini-3.5-flash-lite`) with offline `Qwen/Qwen3-0.6B` fallback, `--verbose` diagnostics, and FastAPI/Web UI workflows.
+* **Documentation & README Drafting (`README.md`):** Used AI to organize, edit, and format project overview, feature breakdowns, installation/execution instructions, implementation notes, and reference sections while keeping final implementation choices and evaluation metrics grounded in verified runs.
 
 
 
