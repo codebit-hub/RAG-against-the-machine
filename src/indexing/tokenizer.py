@@ -1,11 +1,19 @@
 """
 Tokenizer of chunks: splits up a chunk into search terms
-Performs code-aware tokenizing of input chunks:
-        Replace everything which is not (alphanums + apostrophes) by spaces
-        Remove closing apostrophes '.....' in strings
-        Append everything to tokens list
-        Split up: snake/camel cases and capitalized acronyms
-        Add split up sub-blocks to token list
+Performs code-aware tokenizing of input chunks
+    Removes non-ascii accents from words and converts into lowercase.
+    Check against to filter out from search common English filler words.
+    Removes last double consonant on roots 'embedd' > 'embed'.
+    Removes common plurals and suffixes.
+    Performs code-aware and multilingual tokenizing.
+        Replaces not '\\w' or ' with space, splits up.
+            Preserves verbatim snake_case/camelCase identifiers.
+            Removes stopwords, applies light suffix normalization.
+            Split acronyms: JSONParser -> JSON Parser.
+            Split camelCase & digit->upper: ver2Parse > ver2 Parse.
+            Split snake_case: max_model_len -> max model len
+        Converts GPT-4 to GPT4 and normalizes for accuracy.
+Takes str, returns list of tokens foo.bar/baz -> ['foo', 'bar', 'baz']
 """
 
 import regex as re
@@ -15,6 +23,8 @@ import unicodedata
 def normalize_for_search(s: str) -> str:
     """Diacritic folding strips accents and converts into lowercase."""
 
+    # Turns 'hǒtel' into unicode 'hu/01tel'
+    # Checks each char, ignores accent marks, joins ascii chars only
     s = unicodedata.normalize("NFKD", s)
     s = "".join(ch for ch in s if not unicodedata.combining(ch))
 
@@ -23,6 +33,7 @@ def normalize_for_search(s: str) -> str:
 
 def _get_stopwords() -> frozenset[str]:
     """Return common English filler words to filter from search terms."""
+
     return frozenset(
         {
             "a", "about", "all", "also", "an", "and", "any", "are", "as",
@@ -41,6 +52,7 @@ def _get_stopwords() -> frozenset[str]:
 
 def _collapse_double_consonant(stem: str) -> str:
     """Collapse doubled trailing consonant after suffix stripping."""
+
     # Collapse doubled trailing consonants in _light_stem()
     # (embedding → embed, running → run, formatted → format):
     if (
@@ -54,6 +66,7 @@ def _collapse_double_consonant(stem: str) -> str:
 
 def _light_stem(word: str) -> str:
     """Normalize common English plurals and verb suffixes on plain words."""
+
     if len(word) < 5 or not word.isalpha():
         return word
     if word.endswith("ies") and len(word) > 5:
@@ -75,8 +88,11 @@ def tokenize(text: str) -> list[str]:
     Preserves verbatim snake_case/camelCase identifiers, filters English
     stopwords, and applies light suffix normalization to plain words.
     """
-    blocks = re.sub(r"[^\w']", " ", text).split()
-    stopwords = _get_stopwords()
+
+    # Round 1: Normalize, light_stem words as blocks
+    # Replaces not \w or ' with space, splits up
+    blocks: list[str] = re.sub(r"[^\w']", " ", text).split()
+    stopwords: frozenset[str] = _get_stopwords()
     tokens: list[str] = []
 
     for block in blocks:
@@ -84,12 +100,16 @@ def tokenize(text: str) -> list[str]:
         if not block:
             continue
 
+        # Verbatim: word as is normalized for search.
+        # Identifier: myVariableName and XMLHttpRequest, hello and JSON not.
+        # Identifier preserved verbatim w/o normalization and stemming.
         verbatim = normalize_for_search(block)
-        is_identifier = "_" in block or (
+        is_identifier: bool = "_" in block or (
             any(c.isupper() for c in block[1:])
             and any(c.islower() for c in block)
         )
 
+        # Identifiers use as is, verbatims normalize, stem, and use.
         if is_identifier:
             tokens.append(verbatim)
         elif verbatim not in stopwords:
@@ -97,8 +117,10 @@ def tokenize(text: str) -> list[str]:
 
         # Split acronyms: JSONParser -> JSON Parser
         spaced = re.sub(r"(\p{Lu}+)(\p{Lu}\p{Ll})", r"\1 \2", block)
+
         # Split camelCase & digit->upper: version2Parser -> version2 Parser
         spaced = re.sub(r"(\p{Ll}|\p{Nd})(\p{Lu})", r"\1 \2", spaced)
+
         # Split snake_case: max_model_len -> max model len
         spaced = spaced.replace("_", " ")
 
@@ -114,6 +136,10 @@ def tokenize(text: str) -> list[str]:
                 ):
                     tokens.append(_light_stem(norm_sub))
 
+    # Round 2:
+    # Match boundary: at least 2 ASCII letters hyphon followed by digits
+    # e.g. GPT-4 or ABC-123. Both groups joined and normalized.
+    # Adds joined word to tokens.
     for match in re.finditer(r"\b([A-Za-z]{2,})-(\d+)\b", text):
         joined = normalize_for_search(
             f"{match.group(1)}{match.group(2)}"
@@ -121,13 +147,14 @@ def tokenize(text: str) -> list[str]:
         if joined not in tokens:
             tokens.append(joined)
 
+    # Returns list of valid tokens: ['myvariable', 'my', 'variable']
     return tokens
 
 
 def main() -> None:
 
     print("--- 1. Testing Code-Aware Tokenizer  ---")
-    raw_code1 = ""
+    raw_code1 = "GPT-4"
     raw_code2 = "foo2bar"
     raw_code3 = "myVariableName"
     raw_code4 = "__snake_case____"

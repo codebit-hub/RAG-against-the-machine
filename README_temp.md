@@ -182,23 +182,6 @@ Provide concise, itemized techinical information in subsections on the following
 Tech stack:
 sys, os, json, hashlib, pathlib, re, regex, math, pydantic, unicodedata, transformers, copy, fire, tqdm
 
-Notes:
-
-Step 1:
-    Makefile
-    Project Directory Setup & Makefile
-
-Step 2:
-    src/models.py
-    Core Data Models
-    Definision of pydantic key models for data validation
-
-Step 3:
-    src/indexing/traversal.py
-    Corpus Traversal Testing
-    Cross-platform compatibilty: Thanks to pathlib and Path objects, there is cross-platform compatibility: same code works on Windows, Linux, macOS.
-    Incremental indexing: comparing hashes with a saved state, avoiding reduntant indenxing.
-    Stable change detection: MD5 hashes catch edits, deletions and renamed content reliabily.
 
 Step 4:
     src/indexing/chunking.py
@@ -213,15 +196,6 @@ Step 4:
     Hardening:
         1. Contextual Indexing (Path + Heading/Symbol Injection)Right now, a chunk from the middle of docs/serving/openai_compatible_server.md or vllm/engine/arg_utils.py is indexed using only its raw body text. If paragraph 4 never repeats "OpenAI" or "EngineArgs", neither BM25 nor the embedder knows what file it belongs to.Fix: Prepend the normalized file path (and for Markdown, the active # / ## heading; for Python, the enclosing class / def signature) to the string passed into add_chunk() and embedder.encode(), while keeping first_character_index and last_character_index pointing to the exact original character span.Why it works: moulinette only validates the character span (<= 2000 chars) and file_path. Injecting structural metadata into the indexed text gives both BM25 and all-MiniLM-L6-v2 immediate context, typically adding +5% to +12% recall@5 on docs and code.
 
-
-    src/indexing/tokenizer.py
-    Tokenizer of chunks: splits up a chunk into search terms
-    Performs code-aware tokenizing of input chunks:
-        Replace everything which is not (alphanums + apostrophes) by spaces
-        Remove closing apostrophes '.....' in strings
-        Append everything to tokens list
-        Split up: snake/camel cases and capitalized acronyms
-        Add split up sub-blocks to token list
 
         Hardening:
             2. Dual-Form Identifier Tokenization (snake_case + camelCase)Subject1.txt explicitly hints at this: "a question may paraphrase an idea or quote an identifier verbatim. What you keep at indexing time decides which of the two you can still match."   Fix: When tokenizing, emit both the verbatim identifier (max_model_len, AsyncLLMEngine) and its split sub-tokens (max, model, len, async, llm, engine).Why it works: Exact identifier queries still get high-IDF exact matches, while natural-language questions ("maximum model length", "async engine") now match the code and docs too.
