@@ -10,7 +10,8 @@ __pycache__/
 # Data and Outputs
 data/processed/*
 data/output/*
-data/raw/*
+# data/raw/*
+/data/raw/vllm-0.10.1/*
 !data/processed/.gitkeep
 !data/output/.gitkeep
 !data/raw/.gitkeep

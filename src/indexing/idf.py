@@ -7,6 +7,7 @@ Internal Document Frequency calculation for each tokenized term:
         Tokenizes text
         Collects token lengths into doc_lengths
         Store into inverted_index under token, chunk_1: frequency
+    def remove_file() removes old/deleted chunks from IDF index
     def build(): IDF
         Calculate avegl
             total_len: Count total number of all tokens
@@ -102,6 +103,8 @@ class BM25Index:
 
     def remove_file(self, file_path: str) -> int:
         """Remove all chunks belonging to file_path for incremental updates."""
+
+        # Obtains chunk_id from chunk_metadata based on file path
         stale_ids = [
             cid
             for cid, meta in self.chunk_metadata.items()
@@ -110,11 +113,16 @@ class BM25Index:
         if not stale_ids:
             return 0
 
+        # Removes duplicates from the list by converting it to set
         stale_set = set(stale_ids)
+
+        # Removes chunk_id from metadata and doc_length
         for cid in stale_ids:
             self.chunk_metadata.pop(cid, None)
             self.doc_lengths.pop(cid, None)
 
+        # Removes old chunk TF from inverted index.
+        # If a term is left without chunks, adds it to empty_terms for removal
         empty_terms: list[str] = []
         for term, postings in self.inverted_index.items():
             for cid in stale_set:
@@ -122,6 +130,7 @@ class BM25Index:
             if not postings:
                 empty_terms.append(term)
 
+        # Remove empty terms from IDF index
         for term in empty_terms:
             self.inverted_index.pop(term, None)
 
@@ -131,7 +140,6 @@ class BM25Index:
         """Calculates IDF for all tokens."""
 
         self.idf.clear()
-        total_len = sum(self.doc_lengths.values())
 
         # Calculate avgdl
         total_len = sum(self.doc_lengths.values())
@@ -146,7 +154,6 @@ class BM25Index:
         # Count found chunks with the term and calculate IDF
         for term, docs in self.inverted_index.items():
             doc_freq = len(docs)
-            # print(f"term {term} and doc_freq: {doc_freq}")
 
             # BM25 IDF
             # Add 1.0 ensures IDF is never negative for common words
@@ -180,12 +187,11 @@ class BM25Index:
         """Deserialize and reconstruct index from JSON file."""
 
         with open(path, "r", encoding="utf-8") as f:
-            # cast prevents mypy from complaining about unknown JSON types
-            # data = cast(dict[str, Any], json.load(f))
             raw_data: dict[str, Any] = json.load(f)
 
         # Type validation, raises ValidationError
         try:
+            # Validates loaded data against IndexSchema(BaseModel)
             validated_data = IndexSchema(**raw_data)
 
         except ValidationError as err:

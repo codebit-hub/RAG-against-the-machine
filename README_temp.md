@@ -2,79 +2,6 @@
 
 # RAG-against-the-machine
 
-## Description
-
-### Objective
-
-Retrieval-Augmented Generation: ingest and index a codebase, retrieve the most relevant snippets for a question, hand them to a small local model to generate a grounded answer, and measure retrieval quality with recall@k.
-
-### Overview
-At first, the goal was to create a AI-enhanced search engine connected to a local LLM and a large local knowledge base. The retrieved searches will be served to the LLM that will generate natural well-grounded answer, i.e retrieval augmented answer generation.
-
-#### Mandatory Features
-List mandatory features and performance stats
-
-#### Bonus Features
-List bonus features and performance stats
-
-1. Semantic embeddings: add a vector index built with a lightweight CPU model
-(such as all-MiniLM-L6-v2) next to your lexical index.
-2. Hybrid retrieval: combine the lexical and semantic rankings into a single result
-list.
-3. Incremental indexing: when a file changes, re-index only that file instead of
-rebuilding the whole index.
-4. Caching: cache the index and query results to speed up cold start and repeated
-queries.
-5. Local HTTP API: expose querying the index and answering questions over a
-small local HTTP API, so the system can be driven by something other than the
-CLI.
-
-### Optional Features
-
-1. Unicode searching supporting Czech and Slovenian languages.
-2. Config.json and config.py for fall back default options.
-
-sentence-transformers/all-MiniLM-L6-v2 (Bi-Encoder): Used in your config.json (embed_model_name) for VectorIndex. It encodes queries and chunks independently into 384-dimensional vectors for fast cosine-similarity search.
-
-
-cross-encoder/ms-marco-MiniLM-L-6-v2 (Cross-Encoder): Used in your src/retrieval/reranker.py when --rerank=True. It does not produce embeddings—it takes a (query, chunk) pair jointly and outputs a single relevance score, trained on MS MARCO web passages.
-
-Gemini tires
-
-Using the same GEMINI_API_KEY, you can cascade across separate Google serving pools before falling back to your local model.
-
-Recommended Fallback Chain
-Priority    |   Model ID    |   Role1   |
-(Primary)   |gemini-3.8-flash | Strongest Flash model for coding and technical RAG|
-2 (Tier 2)  |gemini-3.6-flash | Stable previous-gen Flash on a separate serving pool|
-3 (Tier 3)  |gemini-3.5-flash-lite | High-throughput, low-cost Flash-Lite tier4 |
-(Final)     |local (Qwen/Qwen3-0.6B) | 100% offline fallback when all remote tiers are down|
-(If you explicitly pass --model=local, it skips remote tiers and runs offline immediately.)
-
-Tester
-data/output/scripts/analyze_misses.py is a diagnostic failure-mode auditor that joins your predicted search results against the ground-truth dataset by question_id and prints every question where none of your top-5 retrieved spans overlap with the expected answer span.
-
-
-
-## Instructions
-Provide relevant information on compilation, installation and execusion...
-
-### Installation
-Before running 'make install', on a 42 Prague computer update terminal session cache path for storing the large dependencies there, instead of the central cache. Add these to your ~/.zshrc or ~/.bashrc:
-
-vim ~/.bashrc or .zshrc
-
-
-export HF_HOME="/path/to/your/large/partition/hf_cache"
-export UV_CACHE_DIR="/path/to/your/large/partition/uv_cache"
-
-To activate new cache settings, run:
-source ~/.bashrc or .zshrc
-
-### Output
-Describe or provide a print out of the output, so that the user understands what behaviour or output to expect to receive from the program...
-
-
 ## Resources
 https://en.wikipedia.org/wiki/Retrieval-augmented_generation general info
 
@@ -108,67 +35,7 @@ https://www.geeksforgeeks.org/python/copy-python-deep-copy-shallow-copy/
 https://www.geeksforgeeks.org/python/python-fire-module/
 
 
-
-
-
-## Additions
-
-Provide concise, itemized techinical information in subsections on the following:
-
-• System architecture: Describe your RAG pipeline components and how they interact
-• Traversal strategy: Explain your approach to document segmentation, including enhancements and fixes to improve performance.
-• Chunking strategy: Explain your approach to document segmentation, including enhancements and fixes to improve performance.
-• Retrieval method: Detail the retrieval algorithm and ranking mechanism, including enhancements and fixes to improve performance.
-• Performance analysis: Discuss recall@k scores and system performance, including enhancements and fixes to improve outcome.
-• Answer generation methods: detail answering tools used, including enhancements and fixes to improve outcome.
-• Describe WEB UI features, resonsiveness and UX enhancements.
-• Design decisions: Explain key implementation choices
-• Challenges faced: Document difficulties encountered and solutions
-• Example usage: Provide clear examples of running your system
-• Explain what could be improved:
-    1. As an option, Multi-languagal search and retrieval. Now it is optimized for English language.
-    There is huge normalization and optimization in tokanization which is highly langauge specific. It means that there should be applied highly specific normalization for each additional language that the user is envisaged to be searching with.
-
-• Recall Performance Optimization
-* **Failure-Mode Diagnostics (`data/output/scripts/analyze_misses.py`)**
-* Joined `AnsweredQuestions` ground truth with `StudentSearchResults` by `question_id` at `k=5` using file-path and character-span overlap.
-* Isolated four root causes: intra-file chunk ranking, sibling-filename lexical collisions, unit-test/code TF dominance over Markdown, and tokenizer/cosine scaling mismatches.
-
-
-* **Syntax-Aware Chunking & Metadata Field Boosting (`src/indexing/chunking.py`, `src/indexing/indexer.py`)**
-* Split Markdown on fence-safe `#`/`##`/`###` boundaries and Python on `class`/`def`/`async def` boundaries (`max_chunk_size=2000`, `overlap=200`).
-* Prepended `File:` and `Section:` heading breadcrumbs (doubled for `.md`/`.rst`) and `Symbol:` signatures for `.py` to apply BM25F-style field weighting.
-
-
-* **Code-Aware Tokenization & Stemming Fixes (`src/indexing/tokenizer.py`)**
-* Preserved verbatim `snake_case`/`camelCase` identifiers alongside split sub-tokens, `NFKD` diacritic folding, and English stopword filtering.
-* Added trailing double-consonant collapsing (`_collapse_double_consonant`) after `-ing`/`-ed` stripping so `"embedding"` stems to `"embed"` instead of `"embedd"` (matching `LLM.embed()`).
-* Added regex joining (`\b([A-Za-z]{2,})-(\d+)\b`) to emit `gpt2` from `"GPT-2"`, aligning prose queries with identifiers like `GPT2LMHeadModel`.
-
-
-* **BM25 Coverage, Test Penalty & IDF Stem Precision (`src/retrieval/search.py`)**
-* Added unique query-term coverage multiplier (`1.0 + 0.30 * coverage`) to prioritize chunks matching distinct query terms over single-term repetition.
-* Applied soft downweight (`0.65x`) to `/tests/` and `tests/` paths unless `"test"`/`"tests"` appears in the query, preventing unit tests from crowding out docs and source files.
-* Added IDF-weighted, precision-squared filename-stem boost (`1.0 + 0.20 * min(idf_weight, 2.5) * (stem_precision ** 2)`) to resolve sibling collisions (e.g., `data_parallel_deployment.md` over `expert_parallel_deployment.md`).
-
-
-* **Rerank-First Hybrid Fusion & Cosine Normalization (`src/retrieval/hybrid.py`)**
-* Retained rerank-first candidate pooling (`pool_k = max(k * 5, 50)`) with `0.75` lexical / `0.25` semantic linear blending over parallel RRF after empirical RRF regression testing.
-* Min-max normalized `all-MiniLM-L6-v2` cosine similarities across the top-50 candidate pool (`(cos_val - min_cos) / cos_span`) to match the `[0, 1]` BM25 range and eliminate ~15x semantic compression.
-* Removed per-file rank decay (`0.93 ** seen`) after confirming it penalized valid multi-chunk hits inside long documentation files.
-
-
-* **BM25 Length Normalization Tuning (`config.json`)**
-* Benchmarked `bm25_b` at `0.75`, `0.60`, and `0.45`; locked `"bm25_b": 0.45` to prevent short stub chunks from outranking detailed documentation sections under `moulinette`'s `--max_context_length=2000` budget.
-
-
-* **Cross-Encoder Ablation (`src/retrieval/reranker.py`)**
-* Benchmarked `cross-encoder/ms-marco-MiniLM-L-6-v2` (`--rerank=True`) and disabled it by default (`--rerank=False`) after it reduced Code `Recall@1` by 12.2% (`55.6%` $\rightarrow$ `43.4%`) and added ~5 min CPU latency per dataset.
-
-
-* **Final Recall Performance (`moulinette-ubuntu`, `--k=10 --max_context_length=2000`, `--hybrid=True`)**
-* **Docs (`100` questions):** `Recall@1`: **63.0%** | `Recall@3`: **83.0%** | `Recall@5`: **89.0%** (91.0% raw top-5 before 2,000-char context truncation) | `Recall@10`: **94.0%** (up from 89.0%)
-* **Code (`99` questions):** `Recall@1`: **58.6%** (up from 55.6%) | `Recall@3`: **81.8%** (up from 72.7%) | `Recall@5`: **84.8%** (up from 78.8%) | `Recall@10`: **91.9%** (up from 88.9%)
+### New resources:
 
 
 
@@ -179,35 +46,28 @@ Provide concise, itemized techinical information in subsections on the following
 
 ## Implementation
 
-Tech stack:
+### Tech stack:
 sys, os, json, hashlib, pathlib, re, regex, math, pydantic, unicodedata, transformers, copy, fire, tqdm
 
 
+### Perform tests
+Testing and validating config.json
+for paths: empty, Null, "", \x00, incorrect, too long,
 
-Step 5:
-    src/indexing/idf.py
-    Internal Document Frequency calculation for each tokenized term:
-    Initiates data aggregation dicts
-    def add_chunk():
-        Receives chunk
-        Collects chunk_metadata
-        Tokenizes text
-        Collects token lengths into doc_lengths
-        Store into inverted_index under token, chunk_1: frequency
-    def build(): IDF
-        Calculate avegl
-            total_len: Count total number of all tokens
-            num_docs: Count total number of docs
-            Divide total_len/num_docs
-    def save(): Serialization
-        Check the writing directory exists
-        Aggregate all inputs into 'data' dict
-        Dump 'data' into the path
-    @classmethod
-    def load():
-        Reads from JSON file
-        Creates BM25Index instance and assigns to its dicts
-            data from loaded JSON
+check that there is a single source of allowed extenstions with falback to config.py
+
+
+
+
+sentence-transformers/all-MiniLM-L6-v2 (Bi-Encoder): Used in your config.json (embed_model_name) for VectorIndex. It encodes queries and chunks independently into 384-dimensional vectors for fast cosine-similarity search.
+
+
+cross-encoder/ms-marco-MiniLM-L-6-v2 (Cross-Encoder): Used in your src/retrieval/reranker.py when --rerank=True. It does not produce embeddings—it takes a (query, chunk) pair jointly and outputs a single relevance score, trained on MS MARCO web passages.
+
+
+Tester
+data/output/scripts/analyze_misses.py is a diagnostic failure-mode auditor that joins your predicted search results against the ground-truth dataset by question_id and prints every question where none of your top-5 retrieved spans overlap with the expected answer span.
+
 
 Step 6:
     src/indexing/indexer.py

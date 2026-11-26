@@ -32,6 +32,7 @@
 
     # 5. LLM Generation
     // model_id: connected LLMs
+    // embed_model_name: bi-encoder for semantic 384-D vectors (cosine score)
     // max_context_chars prevents hitting token limits (approx 12000)
     // max_new_tokens ensures CoT blocks aren't truncated (e.g., 512)
     // temperature controls randomness (0.0 to 1.0)

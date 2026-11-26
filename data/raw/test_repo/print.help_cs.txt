@@ -1,0 +1,2 @@
+Pro tisk stránky, zmačknete Ctrl+P. Otevře se stránky Tisku. Zmačkinte Tisk pro zahajení tisku.
+Parada!

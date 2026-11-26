@@ -1,0 +1,2 @@
+If you need to print up something, just press Ctrl+P.
+The page will get printed out immediately. 
