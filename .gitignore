@@ -1,3 +1,6 @@
+# Custom files
+AGENTS.md
+
 # Python caches
 __pycache__/
 *.pyc

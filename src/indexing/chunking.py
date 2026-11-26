@@ -1,33 +1,73 @@
 """
 Syntax-aware chunking for corpus files
+    Loads default values from config.json
     Validate params: max_size and overlap.
     Split text into splits based on regex.
-    Chunking:
-    Cut up a large split into max_size chunks.
-    Accumulate smaller chunks up to max_size.
-    Roll back by overlap and start at lowest nearest split point.
+    Constructs chunks using semantic split points and overlap:
+        Cut up a large split into max_size chunks.
+        Accumulate smaller chunks up to max_size.
+        Roll back by overlap and start at lowest nearest split point.
+    Split Markdown into heading-bounded ranges, ignoring code fences.
 """
 
 import re
+import copy
+from typing import Any
+
+from src.config import ConfigManager
 
 
-def _validate_params(max_size: int, overlap: int) -> tuple[int, int]:
+def get_default_config(file_path: str = "config.json") -> dict[str, Any]:
+    """Load default config variables from config.py."""
+
+    cfg = ConfigManager()
+    cfg.load(file_path)
+
+    return copy.deepcopy(cfg._config)
+
+
+def _resolve_defaults(
+    config: dict[str, Any] | None = None
+) -> tuple[int, int]:
+    """Resolves validated default max chunk size and overlap."""
+
+    base_cfg = (get_default_config() if config is None else config)
+
+    default_chunk_size = int(base_cfg["default_max_chunk_size"])
+    default_overlap = int(base_cfg["chunk_overlap"])
+
+    return default_chunk_size, default_overlap
+
+
+def _validate_params(
+    max_size: int,
+    overlap: int,
+    config: dict[str, Any] | None = None
+) -> tuple[int, int]:
     """Sanitizes chunking paramters: max_size, overlap."""
 
+    # Import default config values
+    default_chunk_size, default_overlap = _resolve_defaults(config)
+
     # max_size and overal can't be negative.
-    # Enforce subject default for max_size
     if max_size < 1:
-        max_size = 2000
-        print("Max_size can't be nagative or '0'; Clamping to '2000'.")
+        max_size = default_chunk_size
+        print(
+            "Max_size can't be nagative or '0'; "
+            f"Clamping to '{default_chunk_size}'.")
 
     if overlap < 0:
-        overlap = 0
-        print("Overlap can't be negative; Clamping to '0'.")
+        overlap = default_overlap
+        print(
+            "Overlap can't be negative; "
+            f"Clamping to '{default_overlap}'.")
 
     # overlap can't be creater than max_size; it causes infinit looping
     if overlap >= max_size:
         overlap = 0
-        print("Overlap can't be greater than max_size. Clamping to '0'.")
+        print(
+            "Overlap can't be greater than max_size. "
+            f"Clamping to '{overlap}'.")
 
     return max_size, overlap
 
@@ -39,6 +79,7 @@ def _get_splits(text: str, pattern: str) -> list[int]:
 
     # re.finditer returns Match object, containing:
     # <re.Match object; span=(9, 10), match='\n'>
+    # start point is the end of the previous interval
 
     for match in re.finditer(pattern, text):
         splits.append(match.start())
@@ -54,12 +95,16 @@ def _get_splits(text: str, pattern: str) -> list[int]:
 
 
 def _build_chunks(
-        text: str, splits: list[int], max_size: int, overlap: int
+        text: str,
+        splits: list[int],
+        max_size: int,
+        overlap: int,
+        config: dict[str, Any] | None = None
 ) -> list[tuple[int, int]]:
     """Constructs chunks using semantic split points and overlap."""
 
     # Validate max_size and overlap
-    max_size, overlap = _validate_params(max_size, overlap)
+    max_size, overlap = _validate_params(max_size, overlap, config=config)
 
     # Build chunks
     chunks: list[tuple[int, int]] = []
@@ -81,9 +126,9 @@ def _build_chunks(
             sub_start = start_idx
             while sub_start < end_idx:
                 sub_end = min(sub_start + max_size, end_idx)
-
                 # -1 make EOF inclusive
                 new_end = sub_end - 1
+
                 # Ensure next chunk sub_end is larger than previous chunk
                 if not chunks or sub_end - 1 > chunks[-1][1]:
                     chunks.append((sub_start, new_end))
@@ -135,11 +180,18 @@ def _build_chunks(
 
         i = overlap_i
 
+    # returns tuples (start, end) chunks
     return chunks
 
 
 def _get_md_sections(text: str, max_size: int) -> list[tuple[int, int]]:
     """Split Markdown into heading-bounded ranges, ignoring code fences."""
+
+    # Splits by # ## "# Title\n" "```py\n" "# Not a hdr\n" "```\n"
+    # idx = 0: (0, 30) ("# Title\n```py\n# Not a hdr\n```\n", length 30)
+    # idx = 1: (30, 51) ("## Intro\nShort text.\n", length 21)
+    # idx = 2: (51, 73) ("## Details\nMore body.\n", length 22)
+
     boundaries = [0]
     pos = 0
     in_fence = False
@@ -159,11 +211,14 @@ def _get_md_sections(text: str, max_size: int) -> list[tuple[int, int]]:
     boundaries.append(len(text))
 
     sections: list[tuple[int, int]] = []
+
     for idx in range(len(boundaries) - 1):
         sec_start = boundaries[idx]
         sec_end = boundaries[idx + 1]
+
         if sec_end <= sec_start:
             continue
+
         # Merge tiny leading sections (e.g. bare titles) into the next
         if (
             sections
@@ -178,17 +233,22 @@ def _get_md_sections(text: str, max_size: int) -> list[tuple[int, int]]:
 
 
 def chunk_markdown(
-        text: str, max_size: int = 2000, overlap: int = 200
+    text: str,
+    max_size: int = 0,
+    overlap: int = -1,
+    config: dict[str, Any] | None = None
 ) -> list[tuple[int, int]]:
     """
     .md chunking. Respects heading boundaries (#/##/###) and falls back
     to paragraph splitting inside oversized sections.
     """
-    max_size, overlap = _validate_params(max_size, overlap)
+    max_size, overlap = _validate_params(max_size, overlap, config=config)
+
     if not text:
         return []
 
     chunks: list[tuple[int, int]] = []
+
     for sec_start, sec_end in _get_md_sections(text, max_size):
         if sec_end - sec_start <= max_size:
             chunks.append((sec_start, sec_end - 1))
@@ -196,7 +256,7 @@ def chunk_markdown(
             sub_text = text[sec_start:sec_end]
             sub_splits = _get_splits(sub_text, r"\n\n+|\n(?=#+ )")
             sub_chunks = _build_chunks(
-                sub_text, sub_splits, max_size, overlap
+                sub_text, sub_splits, max_size, overlap, config=config
             )
             for sub_s, sub_e in sub_chunks:
                 chunks.append((sec_start + sub_s, sec_start + sub_e))
@@ -205,47 +265,56 @@ def chunk_markdown(
 
 
 def chunk_python(
-        text: str, max_size: int = 2000, overlap: int = 200
+    text: str,
+    max_size: int = 0,
+    overlap: int = -1,
+    config: dict[str, Any] | None = None
 ) -> list[tuple[int, int]]:
     """.py chunking. Splits on class, def, async def."""
 
     pattern = r"\n(?=class |def |async def )"
     splits = _get_splits(text, pattern)
-    chunks = _build_chunks(text, splits, max_size, overlap)
-    # print(f"splits: {splits}")
+    chunks = _build_chunks(text, splits, max_size, overlap, config=config)
 
     return chunks
 
 
 def chunk_fallback(
-        text: str, max_size: int = 2000, overlap: int = 200
+    text: str,
+    max_size: int = 0,
+    overlap: int = -1,
+    config: dict[str, Any] | None = None
 ) -> list[tuple[int, int]]:
     """Fallback for .txt, .c, .cuda, .log. Splits on \\n."""
 
     pattern = r"\n"
     splits = _get_splits(text, pattern)
-    chunks = _build_chunks(text, splits, max_size, overlap)
-    # print(f"splits: {splits}")
+    chunks = _build_chunks(text, splits, max_size, overlap, config=config)
 
     return chunks
 
 
 def chunk_text(
-        text: str,
-        ext: str,
-        max_size: int = 2000,
-        overlap: int = 200
+    text: str,
+    ext: str,
+    max_size: int = 0,
+    overlap: int = -1,
+    config: dict[str, Any] | None = None,
 ) -> list[tuple[int, int, str]]:
     """Routes to main.py approprate syntax-aware chunker."""
 
-    if ext == ".py":
-        boundaries = chunk_python(text, max_size, overlap)
-    elif ext == ".md":
-        boundaries = chunk_markdown(text, max_size, overlap)
-    else:
-        boundaries = chunk_fallback(text, max_size, overlap)
+    # Loads default variables
+    cfg = get_default_config() if config is None else config
+    max_size, overlap = _validate_params(max_size, overlap, config=cfg)
 
-    # Extract text snippet for tokenizer called from main.py
+    if ext == ".py":
+        boundaries = chunk_python(text, max_size, overlap, config=cfg)
+    elif ext == ".md":
+        boundaries = chunk_markdown(text, max_size, overlap, config=cfg)
+    else:
+        boundaries = chunk_fallback(text, max_size, overlap, config=cfg)
+
+    # Extract text snippet for output formatting
     chunks = []
     for start, end in boundaries:
         chunk_str = text[start:end + 1]
@@ -256,6 +325,9 @@ def chunk_text(
 
 def main() -> None:
     """Tests distinct chunking strategies."""
+
+    # Load default variables
+    cfg = get_default_config()
 
     py_text = (
         "import os\n\n"
@@ -294,9 +366,9 @@ def main() -> None:
     print("--- Python Chunking Test ---")
 
     print("\n--- .txt / Fallback Chunking Test ---")
-    max_size: int = 10
-    overlap: int = 0
-    txt_chunks = chunk_fallback(txt_text, max_size, overlap)
+    max_size: int = 10000
+    overlap: int = -10
+    txt_chunks = chunk_fallback(txt_text, max_size, overlap, config=cfg)
     print(f"txt_chunks: {txt_chunks}")
     print(f"max_size={max_size}, overlap={overlap}")
     print("chunks:")
@@ -307,7 +379,7 @@ def main() -> None:
     print("\n--- .py / Python Chunking Test ---")
     max_size = 10
     overlap = 0
-    py_chunks = chunk_python(py_text, max_size, overlap)
+    py_chunks = chunk_python(py_text, max_size, overlap, config=cfg)
     print(f"py_chunks: {py_chunks}")
     print(f"max_size={max_size}, overlap={overlap}")
     print("chunks:")
@@ -318,7 +390,7 @@ def main() -> None:
     print("\n--- Markdown Chunking Test ---")
     max_size = 10
     overlap = 0
-    md_chunks = chunk_markdown(md_text, max_size, overlap)
+    md_chunks = chunk_markdown(md_text, max_size, overlap, config=cfg)
     print(f"md_chunks: {md_chunks}")
     print(f"max_size={max_size}, overlap={overlap}")
     print("chunks:")
@@ -329,7 +401,7 @@ def main() -> None:
     print("\n--- C++ / Fallback Chunking Test ---")
     max_size = 10
     overlap = 0
-    c_chunks = chunk_fallback(c_text, max_size, overlap)
+    c_chunks = chunk_fallback(c_text, max_size, overlap, config=cfg)
     print(f"c_chunks: {c_chunks}")
     print(f"max_size={max_size}, overlap={overlap}")
     print("chunks:")

@@ -21,21 +21,28 @@ def compute_file_hash(file_path: Path) -> str:
     """Compute the MD5 hash of a file's contents in 4 KB chunks."""
 
     # Creates md5 hash object, reads file in bytes
-    hasher = hashlib.md5()
-    with open(file_path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(4096), b""):
-            hasher.update(chunk)
+    try:
+        hasher = hashlib.md5()
+        with open(file_path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(4096), b""):
+                hasher.update(chunk)
 
-    # Returns hexadecimal hash for the file:
-    # d41d8cd98f00b204e9800998ecf8427e
-    return hasher.hexdigest()
+        # Returns hexadecimal hash for the file:
+        # d41d8cd98f00b204e9800998ecf8427e
+        return hasher.hexdigest()
+
+    except OSError:
+        raise
 
 
 def normalize_corpus_path(file_path: Path, cwd_resolved: Path) -> str:
     """Return a POSIX path relative to cwd when possible."""
 
     # Resolves path into an absolute path, incl. symb.links
-    file_resolved = file_path.resolve()
+    try:
+        file_resolved = file_path.resolve()
+    except OSError:
+        return file_path.as_posix()
 
     # cwd - project root directory /home/user/project
     # If file is within cwd, converts file path relative to cwd
@@ -108,8 +115,12 @@ def scan_corpus(
     current_state: dict[str, str] = {}
 
     # Check if raw_dir exists, if not return all empty
-    if not raw_dir.exists() or not raw_dir.is_dir():
-        return all_files, changed_files, [], current_state
+    if not raw_dir.exists():
+        raise FileNotFoundError(f"Corpus directory '{raw_dir}' not found.")
+    if not raw_dir.is_dir():
+        raise NotADirectoryError(
+            f"Corpus path '{raw_dir}' is not a directory."
+        )
 
     # Collects candiate file paths from all subdirectories
     candidates = [

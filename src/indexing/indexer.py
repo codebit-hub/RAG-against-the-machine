@@ -14,7 +14,7 @@ and incremental BM25/IDF indexing with separate progress bars.
 
 import json
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Any
 
 from tqdm import tqdm
 
@@ -102,8 +102,10 @@ def _chunk_files(
     files: list[tuple[Path, str]],
     max_chunk_size: int,
     overlap: int,
+    config: dict[str, Any] | None = None,
 ) -> tuple[list[tuple[str, str, int, int, str]], int]:
     """Read and chunk files with a dedicated file/s progress bar."""
+
     pending_chunks: list[tuple[str, str, int, int, str]] = []
     skipped = 0
 
@@ -114,7 +116,7 @@ def _chunk_files(
             text = file_path.read_text(encoding="utf-8")
             suffix = file_path.suffix.lower()
             chunks = chunk_text(
-                text, suffix, max_chunk_size, overlap
+                text, suffix, max_chunk_size, overlap, config=config
             )
             for start, end, chunk_str in chunks:
                 chunk_id = f"{stored_path}_{start}_{end}"
@@ -170,6 +172,7 @@ def build_index(
     err_cls: type[Exception] = RuntimeError,
     build_semantic: bool = False,
     embed_model_name: str = "",
+    config: dict[str, Any] | None = None,
 ) -> None:
     """
     Build or incrementally update the BM25 index for repo_path.
@@ -186,19 +189,31 @@ def build_index(
     config_sig = f"{max_chunk_size}:{overlap}"
 
     previous_state = load_index_state(state_file)
-    all_files, changed_files, deleted_paths, current_state = scan_corpus(
-        repo_path, exts, previous_state
-    )
+    try:
+        all_files, changed_files, deleted_paths, current_state = scan_corpus(
+            repo_path, exts, previous_state
+        )
+    except (FileNotFoundError, NotADirectoryError) as err:
+        raise err_cls(str(err)) from None
 
     if not all_files:
         raise err_cls("No valid files found to index.")
 
     vec_file = output_dir / "vector_embeddings.npy"
+    try:
+        has_index = index_file.exists()
+        has_vec = vec_file.exists()
+    except OSError as err:
+        raise err_cls(
+            f"Cannot inspect index files in '{output_dir}': {err}."
+        ) from None
+
     can_increment = (
-        index_file.exists()
+        has_index
         and previous_state.get("__chunk_config__") == config_sig
-        and (not build_semantic or vec_file.exists())
+        and (not build_semantic or has_vec)
     )
+
     index: BM25Index | None = None
 
     if can_increment:
@@ -227,7 +242,7 @@ def build_index(
         files_to_chunk = all_files
 
     pending_chunks, skipped = _chunk_files(
-        files_to_chunk, max_chunk_size, overlap
+        files_to_chunk, max_chunk_size, overlap, config=config
     )
     if skipped and warn_fn is not None:
         warn_fn(f"Skipped {skipped} unreadable or non-UTF-8 file(s).")

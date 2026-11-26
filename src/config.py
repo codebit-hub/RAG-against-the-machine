@@ -75,6 +75,27 @@ class ConfigManager:
 
         return merged
 
+    def _sanitize_path_value(
+        self, key: str, value: str, fallback: str
+    ) -> str:
+        """Reject null bytes, control chars, or overlong paths."""
+
+        cleaned = value.strip()
+        if not cleaned:
+            self._warn(f"'{key}' cannot be empty. Clamping to default.")
+            return fallback
+        if "\x00" in cleaned or any(ord(ch) < 32 for ch in cleaned):
+            self._warn(
+                f"'{key}' contains invalid/control characters. "
+                "Clamping to default."
+            )
+            return fallback
+        if len(cleaned) > 4096:
+            self._warn(f"'{key}' exceeds 4096 chars. Clamping to default.")
+            return fallback
+
+        return cleaned
+
     def load(self, filepath: str) -> None:
         """Loads config from JSON, supporting comments."""
 
@@ -198,29 +219,34 @@ class ConfigManager:
             if key == "default_corpus_path":
                 if not isinstance(value, str) or not value.strip():
                     self._warn(
-                        "'default_corpus_path' cannot be empty. "
+                        f"'{key}' cannot be empty. "
                         "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 else:
-                    self._config[key] = value.strip()
+                    self._config[key] = self._sanitize_path_value(
+                        key, value, str(self._defaults[key]))
 
             elif key == "default_index_dir":
                 if not isinstance(value, str) or not value.strip():
                     self._warn(
-                        "'default_index_dir' cannot be empty. "
+                        f"'{key}' cannot be empty. "
                         "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 else:
-                    self._config[key] = value.strip()
+                    self._config[key] = self._sanitize_path_value(
+                        key, value, str(self._defaults[key])
+                    )
 
             elif key == "default_datasets_dir":
                 if not isinstance(value, str) or not value.strip():
                     self._warn(
-                        "'default_datasets_dir' cannot be empty. "
+                        f"'{key}' cannot be empty. "
                         "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 else:
-                    self._config[key] = value.strip()
+                    self._config[key] = self._sanitize_path_value(
+                        key, value, str(self._defaults[key])
+                    )
 
             elif key == "allowed_extensions":
                 if not self._validate_allowed_extensions(value):
@@ -400,6 +426,11 @@ class ConfigManager:
         """Retrieves a configuration value by key."""
 
         return self._config.get(key)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Returns a deep copy of the validated configuration dictionary."""
+
+        return copy.deepcopy(self._config)
 
 
 if __name__ == "__main__":

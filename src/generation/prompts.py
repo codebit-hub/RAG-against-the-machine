@@ -32,18 +32,37 @@ class ContextBuildError(Exception):
     """Raised when no valid context can be extracted for a query."""
 
 
-def _resolve_source_file(file_path: str, repo_path: Path | None) -> Path:
+def _resolve_source_file(
+    file_path: str, repo_path: Path | None
+) -> Path | None:
     """Resolves relative path or falls back to repo_path."""
 
-    candiate = Path(file_path)
+    if not file_path or "\x00" in file_path:
+        return None
 
-    if candiate.exists() and candiate.is_file():
-        return candiate
+    candidate = Path(file_path)
 
-    if repo_path is not None:
-        return repo_path / file_path
+    try:
+        if candidate.is_absolute():
+            if repo_path is None:
+                return candidate if candidate.is_file() else None
+            repo_resolved = repo_path.resolve()
+            cand_resolved = candidate.resolve()
+            if not cand_resolved.is_relative_to(repo_resolved):
+                return None
+            return cand_resolved if cand_resolved.is_file() else None
 
-    return candiate
+        if repo_path is not None:
+            repo_resolved = repo_path.resolve()
+            joined = (repo_resolved / candidate).resolve()
+            if not joined.is_relative_to(repo_resolved):
+                return None
+            if joined.is_file():
+                return joined
+
+        return candidate if candidate.is_file() else None
+    except OSError:
+        return None
 
 
 def build_context_from_sources(
@@ -62,6 +81,8 @@ def build_context_from_sources(
 
     for src in sources:
         source_file = _resolve_source_file(src.file_path, repo_path)
+        if source_file is None:
+            continue
 
         try:
             source_text = source_file.read_text(encoding="utf-8")

@@ -37,6 +37,8 @@ class CrossEncoderReranker:
         """Read the raw text span for chunk_id from disk."""
         meta = bm25_index.chunk_metadata.get(chunk_id, {})
         raw_path = str(meta.get("file_path", ""))
+        if not raw_path or "\x00" in raw_path:
+            return f"File: {raw_path}"
         start = int(meta.get("first_character_index", 0))
         end = int(meta.get("last_character_index", 0))
 
@@ -45,6 +47,8 @@ class CrossEncoderReranker:
             target = corpus_path / raw_path
 
         try:
+            if not target.is_file():
+                return f"File: {raw_path}"
             text = target.read_text(encoding="utf-8", errors="replace")
             return f"File: {raw_path}\n{text[start:end]}"
         except OSError:

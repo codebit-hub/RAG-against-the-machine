@@ -144,6 +144,16 @@ class Fire_CLI:
         if not exists:
             raise CLIError(f"{label} '{path}' not found.")
 
+    def _validate_file(self, path: Path, label: str) -> None:
+        """Verify regular file exists without leaking OS path error."""
+        try:
+            exists = path.exists() and path.is_file()
+        except OSError as err:
+            raise CLIError(f"Invalid {label} '{path}': {err}.") from None
+
+        if not exists:
+            raise CLIError(f"{label} '{path}' not found.")
+
     def _validate_query(self, query: Any) -> str:
         """Reject None or blank queries before searching."""
         if query is None:
@@ -271,6 +281,7 @@ class Fire_CLI:
             err_cls=CLIError,
             build_semantic=bool(semantic),
             embed_model_name=embed_model,
+            config=self.cfg.to_dict(),
         )
 
     def search(
@@ -367,6 +378,15 @@ class Fire_CLI:
 
         ds_path = self._resolve_path(dataset_path, Path(), "dataset_path")
         out_dir = self._resolve_path(save_directory, Path(), "save_directory")
+        self._validate_file(ds_path, "Dataset file")
+        try:
+            if out_dir.exists() and not out_dir.is_dir():
+                raise CLIError(
+                    f"Output path '{out_dir}' is a file, not a directory."
+                )
+        except OSError as err:
+            raise CLIError(
+                f"Invalid save_directory '{out_dir}': {err}.") from None
         top_k = self._validate_positive_int(
             k, int(self.cfg.get("default_top_k")), "k"
         )
@@ -420,17 +440,15 @@ class Fire_CLI:
         if top_k < 1:
             raise CLIError("k must be a positive integer.")
 
-        c_path = Path(
-            corpus_path
-            if corpus_path is not None
-            else str(self.cfg.get("default_corpus_path"))
+        c_path = self._resolve_path(
+            corpus_path, self.corpus_path, "corpus_path"
         )
-        idx_dir = Path(
-            index_dir
-            if index_dir is not None
-            else str(self.cfg.get("default_index_dir"))
+        self._validate_dir(c_path, "Corpus directory")
+        idx_dir = self._resolve_path(
+            index_dir, self.index_dir, "index_dir"
         )
         index_file = idx_dir / "bm25_index.json"
+
         if not index_file.is_file():
             raise CLIError(
                 f"Index not found at '{index_file}'. Run 'index' first."

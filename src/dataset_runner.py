@@ -32,6 +32,8 @@ from src.retrieval.reranker import CrossEncoderReranker
 def _read_json(path: Path, label: str, err_cls: type[Exception]) -> Any:
     """Load JSON from disk and wrap parse/I/O failures in err_cls."""
     try:
+        if "\x00" in str(path):
+            raise err_cls(f"Invalid {label} path: contains null byte.")
         if not path.exists() or not path.is_file():
             raise err_cls(f"{label} '{path}' not found.")
         with open(path, "r", encoding="utf-8") as handle:
@@ -50,6 +52,10 @@ def _read_json(path: Path, label: str, err_cls: type[Exception]) -> Any:
 def _write_json(path: Path, content: str, err_cls: type[Exception]) -> None:
     """Write serialized JSON atomically via a temporary file."""
     try:
+        if "\x00" in str(path):
+            raise err_cls("Invalid output path: contains null byte.")
+        if path.exists() and path.is_dir():
+            raise err_cls(f"Output path '{path}' is a directory.")
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = path.with_suffix(".tmp")
         tmp_path.write_text(content, encoding="utf-8")
@@ -94,6 +100,10 @@ def run_search_dataset(
     rerank: bool = False,
 ) -> Path:
     """Run search over a dataset and save StudentSearchResults JSON."""
+    if save_directory.exists() and not save_directory.is_dir():
+        raise err_cls(
+            f"Output path '{save_directory}' is a file, not a directory."
+        )
     raw = _read_json(dataset_path, "Dataset", err_cls)
     try:
         dataset = RagDataset.model_validate(raw)
@@ -162,6 +172,10 @@ def run_answer_dataset(
     model: str = "local",
 ) -> Path:
     """Answers a dataset and save StudentSearchResultsAndAnswer."""
+    if save_directory.exists() and not save_directory.is_dir():
+        raise err_cls(
+            f"Output path '{save_directory}' is a file, not a directory."
+        )
     raw = _read_json(results_path, "Search results", err_cls)
     try:
         search_res = StudentSearchResults.model_validate(raw)
@@ -195,6 +209,10 @@ def run_answer_dataset(
                 )
                 for src in item.retrieved_sources
             ]
+            if not corpus_path.exists() or not corpus_path.is_dir():
+                raise err_cls(
+                    f"Corpus directory '{corpus_path}' not found."
+                )
             context = build_context_string(
                 pairs, index, corpus_path, max_chars
             )

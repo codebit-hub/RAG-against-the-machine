@@ -183,29 +183,6 @@ Tech stack:
 sys, os, json, hashlib, pathlib, re, regex, math, pydantic, unicodedata, transformers, copy, fire, tqdm
 
 
-Step 4:
-    src/indexing/chunking.py
-    Syntax-aware chunking for corpus files
-    Validate params: max_size and overlap.
-    Split text into splits based on regex.
-    Chunking:
-    Cut up a large split into max_size chunks.
-    Accumulate smaller chunks up to max_size.
-    Roll back by overlap and start at lowest nearest split point.
-
-    Hardening:
-        1. Contextual Indexing (Path + Heading/Symbol Injection)Right now, a chunk from the middle of docs/serving/openai_compatible_server.md or vllm/engine/arg_utils.py is indexed using only its raw body text. If paragraph 4 never repeats "OpenAI" or "EngineArgs", neither BM25 nor the embedder knows what file it belongs to.Fix: Prepend the normalized file path (and for Markdown, the active # / ## heading; for Python, the enclosing class / def signature) to the string passed into add_chunk() and embedder.encode(), while keeping first_character_index and last_character_index pointing to the exact original character span.Why it works: moulinette only validates the character span (<= 2000 chars) and file_path. Injecting structural metadata into the indexed text gives both BM25 and all-MiniLM-L6-v2 immediate context, typically adding +5% to +12% recall@5 on docs and code.
-
-
-        Hardening:
-            2. Dual-Form Identifier Tokenization (snake_case + camelCase)Subject1.txt explicitly hints at this: "a question may paraphrase an idea or quote an identifier verbatim. What you keep at indexing time decides which of the two you can still match."   Fix: When tokenizing, emit both the verbatim identifier (max_model_len, AsyncLLMEngine) and its split sub-tokens (max, model, len, async, llm, engine).Why it works: Exact identifier queries still get high-IDF exact matches, while natural-language questions ("maximum model length", "async engine") now match the code and docs too.
-
-            4. Align Chunk Size to the Embedder Window (1000–1200 chars)Subject1.txt notes that smaller chunks are allowed and explicitly invites reporting their effect on recall@k.   Fix: Test --max_chunk_size=1000 or 1200 with overlap=200.Why it works: all-MiniLM-L6-v2 truncates at 256 tokens (~1,000–1,200 characters). At 2,000 characters, the embedder is blind to the second half of every chunk, and BM25 scores get diluted by longer, multi-topic chunks.
-
-            5. Lightweight Query Expansion (+1 Bonus Point)
-            Fix: Add a small src/retrieval/query_expansion.py module that expands common vLLM/ML abbreviations and synonyms (e.g., oai ↔ openai, tp ↔ tensor parallel, pp ↔ pipeline parallel, kv ↔ key value cache, lora ↔ low rank adaptation) before querying.
-
-            Why it works: Zero runtime cost, directly earns the 1-point Query Expansion bonus, and recovers missed docs/code queries that use shorthand.
 
 Step 5:
     src/indexing/idf.py
