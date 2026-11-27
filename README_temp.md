@@ -36,10 +36,11 @@ https://www.geeksforgeeks.org/python/python-fire-module/
 
 
 ### New resources:
-
-
-
-
+https://www.geeksforgeeks.org/numpy/python-numpy/
+https://www.geeksforgeeks.org/deep-learning/getting-started-with-pytorch/
+https://www.geeksforgeeks.org/nlp/what-is-text-embedding/
+https://www.geeksforgeeks.org/artificial-intelligence/automodel-and-auto-classes-in-hugging-face/
+https://www.geeksforgeeks.org/nlp/sentence-transformer/
 
 
 

@@ -136,9 +136,31 @@ export GEMINI_API_KEY="your_api_key_here"
 
 ```
 
+### Viewing .npy files
 
+.npy files, such as vector_embeddings.npy, is a NumPy binary file that stores the semantic embeddings (dense vector rows) used for similarity search (consine), where:
 
+- **Shape**: one row per chunk ID.
+- **Type**: typically float32.
+- **Values**: L2-normalized vectors, usually 384 numbers per row for all-MiniLM-L6-v2.
+- **Related file**: vector_metadata.json maps row positions to chunk_id values.
 
+VS Code does not display binary .npy files directly. Inspect it using Python in the terminal, but first activate .venv:
+
+```bash
+source /path/to/.venv/bin/activate
+
+python - <<'PY'
+import numpy as np
+
+path = "/src/indexing/vector_embeddings.npy"
+vectors = np.load(path)
+
+print("Shape:", vectors.shape)
+print("Data type:", vectors.dtype)
+print("First embedding:", vectors[0] if len(vectors) else "empty")
+PY
+```
 
 ---
 
