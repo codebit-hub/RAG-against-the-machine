@@ -44,6 +44,8 @@ def search_bm25(
         return []
 
     # Check: term saturation and doc length bounds
+    # Prevents negative term saturation.
+    # Limits doc-length weighting to 0-1
     k1 = max(0.0, k1)
     b = max(0.0, min(1.0, b))
 
@@ -79,37 +81,66 @@ def search_bm25(
             scores[chunk_id] += term_score
             matched_terms[chunk_id].add(token)
 
-    # Apply query-term coverage, filename-stem precision, and test penalty
+    # Query coverage, filename, and test boosting
+
+    # Creates a set of unique terms and counts terms
     query_token_set = set(query_tokens)
     num_unique_q = max(len(query_token_set), 1)
+
+    # Detects whether the user explicitly searched for test(s).
     wants_tests = "test" in query_token_set or "tests" in query_token_set
+
+    # Finds highest IDF among query terms filename-stem weighting.
+    # 1e-6 prevents division by zero.
     max_q_idf = max(
         (index.idf.get(t, 0.0) for t in query_token_set), default=1.0
     )
+    # 0.000001 prevents idf becoming negative or zero; used later in division
     safe_max_idf = max(max_q_idf, 1e-6)
 
+    # Processes every chunk that matched at least one query term.
+
     for chunk_id in list(scores.keys()):
+        # checks matching number of query terms and
+        # chunk matching all query terms receives a 30% boost
+        # chunk matching half receives a 15% boost.
         coverage = len(matched_terms.get(chunk_id, ())) / num_unique_q
         scores[chunk_id] *= 1.0 + 0.30 * coverage
 
+        # Loads the chunk's file path. If none is available,
+        # the chunk receives no filename-based adjustments.
         meta = index.chunk_metadata.get(chunk_id, {})
         file_path = str(meta.get("file_path", ""))
         if not file_path:
             continue
 
+        # Penalizes test files by 35% unless query explicitly requests tests
         if not wants_tests and (
             "/tests/" in file_path or file_path.startswith("tests/")
         ):
             scores[chunk_id] *= 0.65
 
+        # Extracts filename-stem tokens and finds
+        # which query terms appear in the filename.
+        # .stem removes ext, but keeps the path + file_name
         stem_tokens = set(tokenize(Path(file_path).stem))
+
+        # & - intersection operator returns match in both sets
         matched_stem = query_token_set & stem_tokens
+
+        # Only applies the boost when query terms match filename tokens.
         if matched_stem and stem_tokens:
+            # Measures how many stem tokens are useful matches.
             stem_precision = len(matched_stem) / len(stem_tokens)
+
+            # Weights matched filename terms by their corpus idf.
             idf_weight = sum(
                 index.idf.get(t, 0.0) / safe_max_idf
                 for t in matched_stem
             )
+
+            # Multiplies 20% * capped idf_weight * ^2 precesion
+            # adds it to scores[chunk_id]
             boost = (
                 0.20
                 * min(idf_weight, 2.5)
@@ -195,12 +226,22 @@ def main() -> None:
 
         for rank, (chunk_id, score) in enumerate(results, 1):
             metadata = index.chunk_metadata.get(chunk_id, {})
-            file_path = str(metadata.get("file_path", "Unknown"))
             char_start = int(metadata.get("first_character_index", 0))
             char_end = int(metadata.get("last_character_index", 0))
 
-            test_path = Path("data/raw/test_repo")
-            source_file = test_path / file_path
+            file_path = str(metadata.get("file_path", "Unknown"))
+
+            file_relative_path = Path(file_path)
+            if file_relative_path.exists():
+                source_file = file_relative_path
+            else:
+                source_file = test_repo / file_relative_path
+
+            if not source_file.exists():
+                print(f"Missing source file: {source_file}", file=sys.stderr)
+
+            # test_path = Path("data/raw/test_repo")
+            # source_file = test_path / file_path
             source_text = source_file.read_text(errors='ignore')
             raw_chunk = source_text[char_start:char_end + 1]
 
@@ -210,7 +251,7 @@ def main() -> None:
                 f"File: {file_path} \n"
                 f"Source file: {source_file} \n"
                 f"Chars: {char_start}-{char_end} \n"
-                f"Chunk: {repr(raw_chunk)}"
+                f"Chunk: {repr(raw_chunk)}\n\n"
             )
 
 
