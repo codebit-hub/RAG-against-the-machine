@@ -41,14 +41,16 @@ https://www.geeksforgeeks.org/deep-learning/getting-started-with-pytorch/
 https://www.geeksforgeeks.org/nlp/what-is-text-embedding/
 https://www.geeksforgeeks.org/artificial-intelligence/automodel-and-auto-classes-in-hugging-face/
 https://www.geeksforgeeks.org/nlp/sentence-transformer/
-
+https://www.geeksforgeeks.org/python/understanding-python-pickling-example/
+https://www.geeksforgeeks.org/python/python-os-stat-method/
+https://www.geeksforgeeks.org/python/pickle-python-object-serialization/
 
 
 
 ## Implementation
 
 ### Tech stack:
-sys, os, json, hashlib, pathlib, re, regex, math, pydantic, unicodedata, transformers, copy, fire, tqdm
+sys, os, json, hashlib, pathlib, re, regex, math, pydantic, unicodedata, transformers, copy, fire, tqdm, pickle,
 
 
 ### Perform tests
