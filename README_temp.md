@@ -58,6 +58,11 @@ for paths: empty, Null, "", \x00, incorrect, too long,
 check that there is a single source of allowed extenstions with falback to config.py
 
 
+in search create a check if a file gets removed or can't be found after the index is already build, there should be a warning for that term.
+
+
+if Hybrid=True, but vector_embeddings.npy or vector_metadata.json is missing, the program quitely falls back to only lexical search. There should be a warning to sys.stderr.
+
 
 
 sentence-transformers/all-MiniLM-L6-v2 (Bi-Encoder): Used in your config.json (embed_model_name) for VectorIndex. It encodes queries and chunks independently into 384-dimensional vectors for fast cosine-similarity search.

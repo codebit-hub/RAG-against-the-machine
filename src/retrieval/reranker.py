@@ -21,6 +21,8 @@ class CrossEncoderReranker:
         self,
         model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2",
     ) -> None:
+        """Initializes tokenizer and inference model."""
+
         self.model_name = model_name
         self._tokenizer = AutoTokenizer.from_pretrained(model_name)
         self._model = AutoModelForSequenceClassification.from_pretrained(
@@ -35,10 +37,16 @@ class CrossEncoderReranker:
         corpus_path: Path | None,
     ) -> str:
         """Read the raw text span for chunk_id from disk."""
+
+        # Instentiates BM25Index object and accesses chunk's metadata
         meta = bm25_index.chunk_metadata.get(chunk_id, {})
+
+        # Obtains the path
         raw_path = str(meta.get("file_path", ""))
         if not raw_path or "\x00" in raw_path:
             return f"File: {raw_path}"
+
+        # Obtains start and end chunk idxs
         start = int(meta.get("first_character_index", 0))
         end = int(meta.get("last_character_index", 0))
 
@@ -46,6 +54,7 @@ class CrossEncoderReranker:
         if not target.exists() and corpus_path is not None:
             target = corpus_path / raw_path
 
+        # Retrieves and returns file path and chunk text
         try:
             if not target.is_file():
                 return f"File: {raw_path}"
@@ -63,13 +72,18 @@ class CrossEncoderReranker:
         corpus_path: Path | None = None,
     ) -> list[tuple[str, float]]:
         """Score candidates with the cross-encoder and return top_k."""
+
+        # Check
         if not candidates or top_k <= 0:
             return []
 
+        # Collects "file path and raw text" from chunks into list
         texts = [
             self._read_chunk(cid, bm25_index, corpus_path)
             for cid, _ in candidates
         ]
+
+        # Every candidate is paired with the same query
         queries = [query] * len(texts)
 
         encoded = self._tokenizer(
@@ -95,4 +109,5 @@ class CrossEncoderReranker:
             for (cid, _), score in zip(candidates, scores)
         ]
         paired.sort(key=lambda item: item[1], reverse=True)
+
         return paired[:top_k]
