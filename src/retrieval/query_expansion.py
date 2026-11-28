@@ -35,18 +35,18 @@ class QueryExpander:
     def expand(self, query: str) -> str:
         """
         Append domain synonyms for recognized terms in query.
-
-        Args:
-            query: Raw user search query.
-
-        Returns:
-            Expanded query string with non-duplicate synonyms appended.
+        Expanded query string with non-duplicate synonyms appended.
         """
+
         if not query or not query.strip():
             return query
 
+        # Finds all words in query and lowers()
         words = re.findall(r"[A-Za-z0-9_]+", query.lower())
+
+        # Removes all dublicates from words and creates set for matching
         existing = set(words)
+
         additions: list[str] = []
 
         for word in words:
