@@ -77,37 +77,52 @@ class Fire_CLI:
 
     def __init__(self, config_path: str | None = None) -> None:
         """Initialize configuration and load safe defaults."""
+
+        # Loading and validating config defaults
         self.cfg = ConfigManager()
 
         if config_path is not None:
             resolved = self._resolve_path(
                 config_path, Path("config.json"), "config_path"
             )
+
             try:
                 is_file = resolved.exists() and resolved.is_file()
+
             except OSError as err:
                 raise CLIError(
                     f"Invalid config_path '{resolved}': {err}."
                 ) from None
+
             if not is_file:
-                raise CLIError(f"Config file '{resolved}' not found.")
+                raise CLIError(
+                    f"Config file '{resolved}' not found."
+                    " Using defaults.")
+
             self.cfg.load(str(resolved))
+
         else:
             self.cfg.load("config.json")
 
+        # Establishing default data
         self.corpus_path = Path(
             str(self.cfg.get("default_corpus_path"))
         ).expanduser()
+
         self.index_dir = Path(
             str(self.cfg.get("default_index_dir"))
         ).expanduser()
+
         self.allowed_exts: set[str] = {
             ext.lower() for ext in self.cfg.get("allowed_extensions")
         }
+
+        # Cached index object for later loading of BM52Index
         self.index_cache = IndexCache()
 
     def _warn(self, msg: str) -> None:
         """Print warnings safely to stderr."""
+
         print(f"Warning: {msg}", file=sys.stderr)
 
     def _resolve_path(
@@ -117,6 +132,7 @@ class Fire_CLI:
         name: str = "path",
     ) -> Path:
         """Sanitize CLI path arguments and expand user home directory."""
+
         if path_arg is None:
             return default
 
@@ -136,8 +152,10 @@ class Fire_CLI:
 
     def _validate_dir(self, path: Path, label: str) -> None:
         """Verify directory exists without leaking OS path error."""
+
         try:
             exists = path.exists() and path.is_dir()
+
         except OSError as err:
             raise CLIError(f"Invalid {label} '{path}': {err}.") from None
 
@@ -146,8 +164,10 @@ class Fire_CLI:
 
     def _validate_file(self, path: Path, label: str) -> None:
         """Verify regular file exists without leaking OS path error."""
+
         try:
             exists = path.exists() and path.is_file()
+
         except OSError as err:
             raise CLIError(f"Invalid {label} '{path}': {err}.") from None
 
@@ -156,10 +176,12 @@ class Fire_CLI:
 
     def _validate_query(self, query: Any) -> str:
         """Reject None or blank queries before searching."""
+
         if query is None:
             raise CLIError("Query cannot be None or empty.")
 
         query_str = str(query).strip()
+
         if not query_str:
             raise CLIError("Query cannot be empty.")
 
@@ -169,6 +191,7 @@ class Fire_CLI:
         self, value: Any, default: int, name: str
     ) -> int:
         """Ensure CLI integer args are valid and positive."""
+
         if value is None:
             return default
 
@@ -186,6 +209,7 @@ class Fire_CLI:
 
     def _load_index_safely(self, index_dir: Path) -> BM25Index:
         """Load index and catch corruption or I/O errors."""
+
         index_path = index_dir / "bm25_index.json"
 
         try:
@@ -218,15 +242,20 @@ class Fire_CLI:
     def _load_semantic(
         self, index_dir: Path
     ) -> tuple[VectorIndex, SemanticEmbedder] | None:
-        """Load VectorIndex and SemanticEmbedder, or warn and return None."""
+        """Load VectorIndex and SemanticEmbedder"""
+
         try:
+            # Loading vector embedding for cosine sim scores
             v_index = VectorIndex.load(index_dir)
             model_name = (
                 v_index.model_name
                 or str(self.cfg.get("embed_model_name"))
             )
+
+            # Loading model for semantic inference
             embedder = SemanticEmbedder(model_name=model_name)
             return v_index, embedder
+
         except (VectorIndexError, OSError, RuntimeError) as err:
             self._warn(
                 f"Semantic index unavailable ({err}). "
@@ -242,11 +271,14 @@ class Fire_CLI:
         semantic: bool = False
     ) -> None:
         """Ingest corpus files and build or update the BM25 index."""
+
+        # Validate inputs
         chunk_size = self._validate_positive_int(
             max_chunk_size,
             int(self.cfg.get("default_max_chunk_size")),
             "max_chunk_size",
         )
+
         overlap = int(self.cfg.get("chunk_overlap"))
         if overlap >= chunk_size:
             overlap = max(chunk_size - 1, 0)
@@ -259,17 +291,20 @@ class Fire_CLI:
         target_index_dir = self._resolve_path(
             index_dir, self.index_dir, "index_dir"
         )
+
         try:
             if target_index_dir.exists() and not target_index_dir.is_dir():
                 raise CLIError(
                     f"Index path '{target_index_dir}' is a file, "
                     "not a directory."
                 )
+
         except OSError as err:
             raise CLIError(
                 f"Invalid index_dir '{target_index_dir}': {err}."
             ) from None
 
+        # Build index
         embed_model = str(self.cfg.get("embed_model_name"))
         build_index(
             repo_path=target_corpus,
@@ -293,6 +328,8 @@ class Fire_CLI:
         expand: bool = False
     ) -> None:
         """Return top-k sources for a single query."""
+
+        # Validates inputs
         query_str = self._validate_query(query)
         top_k = self._validate_positive_int(
             k, int(self.cfg.get("default_top_k")), "k"
@@ -300,30 +337,45 @@ class Fire_CLI:
         target_index_dir = self._resolve_path(
             index_dir, self.index_dir, "index_dir"
         )
+
+        # Load BM25Index
         bm25_index = self._load_index_safely(target_index_dir)
 
+        # Rejects queries containing no usable searchable tokens.
         if not tokenize(query_str):
             raise CLIError("Query contains no valid searchable tokens.")
 
         k1 = float(self.cfg.get("bm25_k1"))
         b = float(self.cfg.get("bm25_b"))
+
+        # Expands query if expand=True
         search_query = (
             QueryExpander().expand(query_str) if expand else query_str
         )
 
+        # Generates an index fingerprint,
+        # so cached results are invalidated after index changes.
         index_sig = IndexCache.file_signature(
             target_index_dir / "bm25_index.json"
         )
+
+        # Opens the JSON-based query-result cache.
         q_cache = QueryCache(target_index_dir / "query_cache.json")
+
+        # Builds a cache key incorporating query, options,
+        # BM25 settings, and index signature.
         cache_key = q_cache.make_key(
             query_str, top_k, hybrid, expand, k1, b, index_sig
         )
+
+        # Attempts to reuse previously computed search results.
         cached_results = q_cache.get(cache_key)
 
         try:
             if cached_results is not None:
                 results = cached_results
             else:
+                # Combines lexical and semantic ranking for the query.
                 semantic_pair = (
                     self._load_semantic(target_index_dir) if hybrid else None
                 )
@@ -339,10 +391,13 @@ class Fire_CLI:
                         b=b,
                     )
                 else:
+                    # Falls back to lexical retrieval.
                     results = search_bm25(
                         search_query, bm25_index, top_k=top_k, k1=k1, b=b
                     )
+                # Stores newly generated results in the query cache
                 q_cache.set(cache_key, results)
+
         except Exception as err:
             raise CLIError(f"Search failed: {err}") from None
 
@@ -350,6 +405,8 @@ class Fire_CLI:
             print("No matching context found.")
             return
 
+        # Prints each ranked result with score and source location.
+        # Counting starting from 1, not 0.
         for rank, (chunk_id, score) in enumerate(results, 1):
             meta = bm25_index.chunk_metadata.get(chunk_id, {})
             file_path = meta.get("file_path", "Unknown")
@@ -371,6 +428,8 @@ class Fire_CLI:
         rerank: bool = False,
     ) -> None:
         """Run search over a dataset and write StudentSearchResults JSON."""
+
+        # Validates inputs
         if dataset_path is None:
             raise CLIError("'dataset_path' is required.")
         if save_directory is None:
@@ -393,8 +452,11 @@ class Fire_CLI:
         target_index_dir = self._resolve_path(
             index_dir, self.index_dir, "index_dir"
         )
+
+        # Loads lexical index
         bm25_index = self._load_index_safely(target_index_dir)
 
+        # Loads vector embedding index
         semantic_pair = (
             self._load_semantic(target_index_dir) if hybrid else None
         )
@@ -428,6 +490,7 @@ class Fire_CLI:
         verbose: bool = False,
     ) -> None:
         """Answer a single query based on retrieved context."""
+
         if not isinstance(query, str) or not query.strip():
             raise CLIError("Query must be a non-empty string.")
         query_str = query.strip()
@@ -443,10 +506,13 @@ class Fire_CLI:
         c_path = self._resolve_path(
             corpus_path, self.corpus_path, "corpus_path"
         )
+
         self._validate_dir(c_path, "Corpus directory")
+
         idx_dir = self._resolve_path(
             index_dir, self.index_dir, "index_dir"
         )
+
         index_file = idx_dir / "bm25_index.json"
 
         if not index_file.is_file():
@@ -454,12 +520,18 @@ class Fire_CLI:
                 f"Index not found at '{index_file}'. Run 'index' first."
             )
 
+        # Load lexical index
         bm25_index = IndexCache().load_bm25(idx_dir)
+
+        # Validate tokanized query if its tokens present in index
+        # Unsupported queries can't be answered by default
         if not tokenize(query_str):
             print("I cannot answer this based on the provided context.")
             return
 
+        # Peforms search
         print(f"Searching index for top {top_k} contexts...")
+
         search_q = (
             QueryExpander().expand(query_str) if expand else query_str
         )
@@ -489,6 +561,7 @@ class Fire_CLI:
             print("I cannot answer this based on the provided context.")
             return
 
+        # Outputs formatted results
         print("\nRetrieved Sources:")
         for rank, (chunk_id, score) in enumerate(hits, start=1):
             meta = bm25_index.chunk_metadata.get(chunk_id, {})
@@ -497,30 +570,41 @@ class Fire_CLI:
             end = meta.get("last_character_index", 0)
             print(f"[{rank}] Score: {score:.4f} | {f_path} ({start}-{end})")
 
+        # Generate answer
+
+        # Obtain context window size
         max_ctx = int(self.cfg.get("max_context_chars"))
+
+        # Build context
         try:
             context = build_context_string(
                 hits, bm25_index, c_path, max_ctx
             )
+
         except ContextBuildError as err:
             raise CLIError(str(err)) from None
 
+        # Output verbose or cleaned - final only answer
         if verbose:
             print(f"\n--- Full Context Sent to {model} ---\n{context}\n")
 
         print(f"\nGenerating answer via {model}...")
+
         try:
             from src.generation.registry import LLMRegistry
 
             registry = LLMRegistry(str(self.cfg.get("model_id")))
+
             answer_text, used_model = registry.generate_with_fallback(
                 str(model), query_str, context, verbose=bool(verbose)
             )
+
         except Exception as err:
             raise CLIError(f"Answer generation failed: {err}") from None
 
         if used_model != str(model):
             print(f"[Fallback active — answered by: {used_model}]")
+
         print(f"\n{answer_text}\n")
 
     def answer_dataset(
@@ -532,8 +616,11 @@ class Fire_CLI:
         model: str = "local",
     ) -> None:
         """Generate answers for a dataset and write JSON output."""
+
+        # Validates inputs
         if student_search_results_path is None:
             raise CLIError("'student_search_results_path' is required.")
+
         if save_directory is None:
             raise CLIError("'save_directory' is required.")
 
@@ -542,17 +629,23 @@ class Fire_CLI:
             Path(),
             "student_search_results_path",
         )
+
         out_dir = self._resolve_path(save_directory, Path(), "save_directory")
+
         target_corpus = self._resolve_path(
             corpus_path, self.corpus_path, "corpus_path"
         )
+
         self._validate_dir(target_corpus, "Corpus directory")
 
         target_index_dir = self._resolve_path(
             index_dir, self.index_dir, "index_dir"
         )
+
+        # Loads lexical index
         bm25_index = self._load_index_safely(target_index_dir)
 
+        # Generates answers and saves them into file
         out_file = run_answer_dataset(
             cfg=self.cfg,
             index=bm25_index,
@@ -573,6 +666,8 @@ class Fire_CLI:
         index_dir: str | None = None,
     ) -> None:
         """Start the local HTTP API and web UI server."""
+
+        # Validates inputs
         target_corpus = self._resolve_path(
             corpus_path, self.corpus_path, "corpus_path"
         )
@@ -585,6 +680,7 @@ class Fire_CLI:
 
         valid_port = self._validate_positive_int(port, 8000, "port")
 
+        # Loads and runs web server
         from src.api.server import run_server
 
         run_server(
@@ -598,11 +694,14 @@ class Fire_CLI:
 
 def main() -> None:
     """Entry point for CLI with top-level error boundary."""
+
     try:
         fire.Fire(Fire_CLI)
+
     except CLIError as err:
         print(f"Error: {err}", file=sys.stderr)
         sys.exit(1)
+
     except KeyboardInterrupt:
         print("\nOperation cancelled by user.", file=sys.stderr)
         sys.exit(130)

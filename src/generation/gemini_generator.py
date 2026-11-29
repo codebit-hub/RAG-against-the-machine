@@ -17,8 +17,10 @@ class GeminiGeneratorError(Exception):
 
 def _read_key_from_dotenv(env_path: Path) -> str:
     """Read GEMINI_API_KEY from a local .env file if present."""
+
     if not env_path.is_file():
         return ""
+
     try:
         for raw_line in env_path.read_text(encoding="utf-8").splitlines():
             line = raw_line.strip()
@@ -30,6 +32,7 @@ def _read_key_from_dotenv(env_path: Path) -> str:
                 return line.split("=", 1)[1].strip().strip("\"'")
     except OSError:
         return ""
+
     return ""
 
 
@@ -38,13 +41,17 @@ class GeminiGenerator:
 
     def __init__(self, model_id: str = "gemini-3.8-flash") -> None:
         api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+
         if not api_key:
             api_key = _read_key_from_dotenv(Path(".env"))
+
         if not api_key:
             raise GeminiGeneratorError(
                 "GEMINI_API_KEY environment variable is not set."
             )
+
         self.model_id = model_id
+
         self._client = genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(timeout=30_000),
@@ -53,14 +60,17 @@ class GeminiGenerator:
     @staticmethod
     def _extract_verbose_text(response: object) -> str:
         """Format thought summaries and final answer from a Gemini reply."""
+
         candidates = getattr(response, "candidates", None) or []
         if not candidates:
             return ""
+
         content = getattr(candidates[0], "content", None)
         parts = getattr(content, "parts", None) or []
 
         thoughts: list[str] = []
         answers: list[str] = []
+
         for part in parts:
             part_text = getattr(part, "text", None)
             if not part_text:
@@ -71,6 +81,7 @@ class GeminiGenerator:
                 answers.append(str(part_text).strip())
 
         answer_str = "\n".join(answers).strip()
+
         if thoughts:
             thought_str = "\n".join(thoughts).strip()
             return f"[Reasoning]\n{thought_str}\n\n[Answer]\n{answer_str}"
@@ -92,13 +103,16 @@ class GeminiGenerator:
         verbose: bool = False,
     ) -> str:
         """Generate a grounded answer strictly from the provided context."""
+
         system_instruction = (
             "You are a precise technical assistant. Answer the user's "
             "question using ONLY the provided context. If the answer is "
             "not in the context, reply: 'I cannot answer this based on "
             "the provided context.' Cite relevant file paths when helpful."
         )
+
         prompt = f"Context:\n{context}\n\nQuestion:\n{query}"
+
         config = types.GenerateContentConfig(
             system_instruction=system_instruction,
             thinking_config=types.ThinkingConfig(
@@ -136,4 +150,5 @@ class GeminiGenerator:
         text = getattr(response, "text", None)
         if not text:
             return "I cannot answer this based on the provided context."
+
         return str(text).strip()

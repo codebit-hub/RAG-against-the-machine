@@ -90,7 +90,7 @@ With the bonus and optional features integrated, the system has evolved into a h
 - Remote LLM Cascade: `gemini-3.8-flash` $\rightarrow$ `gemini-3.6-flash` $\rightarrow$ `gemini-3.5-flash-lite` (via `GEMINI_API_KEY`).
 - Local Offline Fallback LLM: `Qwen/Qwen3-0.6B` via Hugging Face `transformers` pipelines.
 
-* **HTTP API & Web UI:** FastAPI + Uvicorn local server (`127.0.0.1:8000`, interactive Web UI and `/docs`).
+* **HTTP API & Web UI:** `FastAPI` + `Uvicorn` local server (`127.0.0.1:8000`, interactive Web UI and `/docs`).
 * **Key Python Libraries & Standard Modules by Purpose:**
 * **CLI, Schemas & Config:** `fire`, `pydantic`, `json`, `os`, `sys`, `copy`.
 * **Filesystem, Hashing & Caching:** `pathlib`, `hashlib`, `numpy`.

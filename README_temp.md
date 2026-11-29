@@ -2,38 +2,6 @@
 
 # RAG-against-the-machine
 
-## Resources
-https://en.wikipedia.org/wiki/Retrieval-augmented_generation general info
-
-https://www.youtube.com/watch?v=T-D1OfcDW1M very simple rag explanation
-https://www.ai-bites.net/tf-idf-and-bm25-for-rag-a-complete-guide/ simple formula explanation
-https://en.wikipedia.org/wiki/Okapi_BM25 contains formula improvements
-https://www.geeksforgeeks.org/python/how-to-calculate-cosine-similarity-in-python/  Cosine Similarity in Vectors
-https://www.geeksforgeeks.org/maths/dot-product/  Dot product calculation a . b = sum(ai * bi), angle between two vectors using dot product a . b = ||a|| * ||b|| * cos(Q)
-
-https://www.geeksforgeeks.org/compiler-design/abstract-syntax-tree-vs-parse-tree/
-https://www.geeksforgeeks.org/java/abstract-syntax-tree-ast-in-java/
-https://www.youtube.com/watch?v=2uBcjEecr38  Raciprocal Rank Fusion score normalization sum(1/k+ranks(d))
-https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion
-https://www.geeksforgeeks.org/python/python-fire-module/
-https://www.geeksforgeeks.org/python/md5-hash-python/
-https://www.geeksforgeeks.org/machine-learning/precision-and-recall-in-machine-learning/
-https://denim-bosworth-b13.notion.site/28_Recall-K-3d3e6e3c12ea80f18471e6a9fbd438ad
-
-https://www.w3schools.com/python/ref_module_hashlib.asp
-https://www.w3schools.com/python/ref_module_pathlib.asp
-https://www.geeksforgeeks.org/python/pathlib-module-in-python/
-https://www.w3schools.com/python/ref_module_re.asp
-https://www.geeksforgeeks.org/python/re-finditer-in-python/
-https://www.geeksforgeeks.org/python/working-with-unicode-in-python/
-
-https://huggingface.co/docs/transformers/main_classes/pipelines
-https://www.geeksforgeeks.org/deep-learning/transformers-pipeline/
-https://www.geeksforgeeks.org/python/progress-bars-in-python/
-
-https://www.geeksforgeeks.org/python/copy-python-deep-copy-shallow-copy/
-https://www.geeksforgeeks.org/python/python-fire-module/
-
 
 ### New resources:
 https://www.geeksforgeeks.org/numpy/python-numpy/
@@ -65,6 +33,133 @@ in search create a check if a file gets removed or can't be found after the inde
 
 if Hybrid=True, but vector_embeddings.npy or vector_metadata.json is missing, the program quitely falls back to only lexical search. There should be a warning to sys.stderr.
 
+generator.generate_answer() verbose=true/false, if on return raw_output.strip()
+and clean output
+
+
+add to search rerank bool
+        hybrid: bool = False,
+        expand: bool = False,
+        rerank: bool = False,
+
+ def answer(
+        self,
+        query: Any = None,
+        k: int | None = None,
+        corpus_path: str | None = None,
+        index_dir: str | None = None,
+        hybrid: bool = False,
+        expand: bool = False,
+        model: str = "local",
+        verbose: bool = False,
+
+    def answer_dataset(
+        self,
+        student_search_results_path: str | None = None,
+        save_directory: str | None = None,
+        corpus_path: str | None = None,
+        index_dir: str | None = None,
+        model: str = "local",
+
+
+
+
+!!! add overlap to index() in main
+def index(
+        self,
+        max_chunk_size: int | None = None,
+        corpus_path: str | None = None,
+        index_dir: str | None = None,
+        semantic: bool = False
+    ) -> None:
+
+    building BM25 index requires:
+    build_index(
+            repo_path=target_corpus,
+            output_dir=target_index_dir,
+            max_chunk_size=chunk_size,
+            overlap=overlap,
+            allowed_exts=self.allowed_exts,
+            warn_fn=self._warn,
+            err_cls=CLIError,
+            build_semantic=bool(semantic), !!!
+            embed_model_name=embed_model,
+            config=self.cfg.to_dict(),
+
+
+
+
+make search options consistent
+
+     def search(
+        self,
+        query: str = "",
+        k: int | None = None,
+        index_dir: str | None = None,
+        hybrid: bool = False,
+        expand: bool = False  !!!
+
+def search_dataset(
+        self,
+        dataset_path: str | None = None,
+        k: int | None = None,
+        save_directory: str | None = None,
+        index_dir: str | None = None,
+        hybrid: bool = False,
+        expand: bool = False,
+        rerank: bool = False,
+
+    out_file = run_search_dataset(
+            cfg=self.cfg,
+            index=bm25_index,
+            dataset_path=ds_path,
+            save_directory=out_dir,
+            top_k=top_k,
+            err_cls=CLIError,
+            vector_index=v_index,
+            embedder=embedder,
+            expand_query=bool(expand),
+            rerank=bool(rerank),
+        )
+
+
+check flag consistenty - no issues so far
+
+def answer(
+        self,
+        query: Any = None,
+        k: int | None = None,
+        corpus_path: str | None = None,
+        index_dir: str | None = None,
+        hybrid: bool = False,
+        expand: bool = False,
+        model: str = "local",
+        verbose: bool = False, !!!
+     ) -> None:
+
+
+out_file = run_answer_dataset(
+            cfg=self.cfg,
+            index=bm25_index,
+            corpus_path=target_corpus,
+            results_path=res_path,
+            save_directory=out_dir,
+            warn_fn=self._warn,
+            err_cls=CLIError,
+            model=str(model),
+        )
+
+def serve(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 8000,
+        corpus_path: str | None = None,
+        index_dir: str | None = None,
+
+)
+
+
+
 
 
 sentence-transformers/all-MiniLM-L6-v2 (Bi-Encoder): Used in your config.json (embed_model_name) for VectorIndex. It encodes queries and chunks independently into 384-dimensional vectors for fast cosine-similarity search.
@@ -79,11 +174,7 @@ data/output/scripts/analyze_misses.py is a diagnostic failure-mode auditor that 
 
 Step 6:
     src/indexing/indexer.py
-    Orchestrates traversal, chunking and BM25 indexing.
-    Determines if the state of the corpuse has changed.
-    Reads changed files, chunks them, adds them to idf
-    Builds IDF scores.
-    Exports IDF scores and current state into state file.
+
     Edge cases:
         Aboring bm25_index.json by Crtl+C mid-air
         Permission denied on json write out error
@@ -102,21 +193,6 @@ Step 6:
 
 
     src/retrieval/search.py
-    BM25 search execution and ranking engine.
-    Receives query and index.
-    Tokenizes query.
-    K1 saturation, b doc length, avgdl sanitation
-    Scoring for loop for each token:
-        Omit token not in inverted index - no match in corpus.
-        Get IDF score for token from idf[token].
-        For each chunk token is found in, compute token's BM25 contribution:
-            Get chunk length doc_len from doc_length[chunk_id].
-            Compute TF numerator and TF denominator & Length penalty
-            Compute BM25 = term_score = (IDF * TF numerator / TF denominator)
-            If a chunk not seen for this query, initialize it to 0 in scores.
-            Add token's contribution to that chunk's total in scores[chunk_id]
-        Sort scores reversely, in decending order
-        Return best top_k sorted scores ranked_results[:top_k]
     Edge cases:
     Corrupted index zero-division due to manual json tempering
     k1 and b values validation
@@ -124,20 +200,7 @@ Step 6:
 
 
 Step 7
-    Generation Phase: Orchestration LLM
 
-    Building the RAG Prompt
-        src/generation/prompts.py
-        Context Builder and System Prompt Formatter.
-        It fetches the raw text and joins it with the main prompt.
-        def build_context_string()
-            Gets from chunk's metadata, the file name and builds abs path
-            Reads the chunk's source text
-            Builds and returns context_blocks: \\nchunk's file_path and text
-        def format_rag_prompt()
-            Get's user question and system context.
-            Joins hardcoded system instructions with retrieved context.
-            Formats: role: system + sys + context, role: user + question
         Checks:
         Missing source file in corpus and ignores it from injection into prompt.
         "Ghost edit": index outdated. The source file was modified: out of range.
@@ -150,14 +213,7 @@ Step 7
         "Complete Context Collapse": fully corrupted search return - Ghost Edits.
             Fix: Use safe fallback string to prevent hallucination.
 
-    Orchestration LLM
-        LLM initialization and response generation engine.
-            Retrieves HF_HOME path from os.environ and prints it out for validation.
-            Sets pipeline object API: task type, model, mapping, precision settings.
-                This instantiates pipline and loads chosen LLM model to preset path.
-            Formats a question + context into a prompt.
-            Asks LLM to generate answer.
-            Prints the final answer.
+
             Edge cases:
             "Depleted Token Budget due to Chain-of-Thought Leakage"
                 LLM hallucinated in loops, ran out of tokens, cut off answer.
@@ -170,62 +226,7 @@ Step 7
 Step 8 CLI Phase
 
     config.json/config.py
-        Integration of default configuration architecture.
-            Central Configuration module for the RAG pipeline.
-            Loads, parses, and validates settings from config.json.
-            Enforces safe fallbacks for missing or invalid values.
-                Loads content from config.json.
-                Strips each line, ignores comments and appends line to raw_lines.
-                Joins all loaded lines into a joined str.
-                Sanitizes this joined str and removes duplicates.
-                Checks if joined str is a valid dict and applies values to _config dict.
-                Checks and apply float values where needed.
-                Reinitalizes _config with _defaults
-                Checks ints, floats, str values.
 
-    main.py
-        Python Fire Integration
-            Master CLI Orchestrator for the RAG Pipeline.
-            Enhanced by externalized config.json default parameterization.
-            Exposes index, search, and answer interfaces via Python Fire.
-            Handles degenerate inputs and I/O errors gracefully without tracebacks.
-            Python Fire CLI
-                Main initiates Fire_CLI class via Python Fire CLI.
-                    Fire_CLI launches ConfigManager() and processes config.json,
-                    providing sanitized default input and output paths.
-                _warn() is used for outputing errors and warnings via sys.stderr.
-                _resolve_path() sanitize CLI path args and expands user home dir.
-                _validate_query() rejects None or blank queries before searching.
-                _validate_positive_int() ensures CLI integer args are valid.
-                _load_index_safely() loads BM25 index and catches all bugs.
-                index() ingests data/raw/ and builds BM25 index.
-                    Validates paths, chunk_size and overlap.
-                    Instantiates BM25Index()
-                    Loads each corpus file into memory.
-                    Uses tqdm for in-progress status display.
-                    For each file:
-                        It reads its content as text.
-                        Chunks that text with syntax-aware chunker.
-                        Creates chunk_ids.
-                        Adds each chunk to index for generating IDF.
-                        Builds IDF index.
-                        Saves IDF index as .json to designated processed directory.
-                search() performs retrieval and returns top-k sources
-                    for a single query.
-                    Validates whether the query is empty.
-                    Loads IDF index from saved persistent .json file.
-                    Validates the contents of the query for tokanizing.
-                    Tokanizes the query and uses it to perform a search.
-                    Prints out search results.
-                answer() - answers a single query based on retrieved search results.
-                    Validates query.
-                    Generates index from saved, persistent IDF index .json.
-                    Tokanizes query.
-                    Performs search in corpus for context.
-                    Builds context strings.
-                    Instantiates LocalGenerator() to communicate with LLM.
-                    Sends the prompt and context to LLM for asnswering.
-                    Outputs the final, concise answer.
 
     Fire_CLI Testing
         # Normal run -> should build and save bm25_index.json (exit 0)

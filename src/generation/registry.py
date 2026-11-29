@@ -29,6 +29,7 @@ class LLMRegistry:
 
     def list_models(self) -> list[dict[str, str]]:
         """Return available model descriptors for the API and web UI."""
+
         return [
             {
                 "id": "gemini-3.8-flash",
@@ -50,6 +51,7 @@ class LLMRegistry:
 
     def get_backend(self, model_key: str) -> LLMBackend:
         """Return a cached LLM backend for model_key, or raise ValueError."""
+
         key = model_key.strip() or "local"
         if key in self._instances:
             return self._instances[key]
@@ -74,6 +76,7 @@ class LLMRegistry:
 
     def _build_fallback_chain(self, primary: str) -> list[str]:
         """Build ordered list of tiers ending with the local LLM."""
+
         key = primary.strip() or "local"
         if key in {"local", self._default_model_id}:
             return ["local"]
@@ -102,6 +105,7 @@ class LLMRegistry:
         all the way down to the local LLM.
         Returns (answer_text, used_model_key).
         """
+
         chain = self._build_fallback_chain(model_key)
         last_err: Exception | None = None
 
@@ -112,6 +116,7 @@ class LLMRegistry:
                     query, context, verbose=verbose
                 )
                 return answer, tier
+
             except Exception as err:
                 last_err = err
                 if idx < len(chain) - 1:

@@ -170,7 +170,6 @@ class QueryCache:
     def get(self, key: str) -> list[tuple[str, float]] | None:
         """Return cached (chunk_id, score) list from query_cache.json."""
 
-
         # Looks up the key in memory (chunk_id, score)
         entry = self._data.get(key)
         if not isinstance(entry, list):
