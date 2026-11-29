@@ -115,6 +115,8 @@ class RAGService:
         corpus_path: Path,
         index_dir: Path,
     ) -> None:
+        """Initializes the service with configuration and corpus/index paths."""
+
         self.cfg = cfg
         self.corpus_path = corpus_path
         self.index_dir = index_dir
@@ -129,8 +131,10 @@ class RAGService:
 
     def _get_bm25(self) -> BM25Index:
         """Load BM25Index through the warm in-memory/disk cache."""
+
         try:
             return self.index_cache.load_bm25(self.index_dir)
+
         except Exception as err:
             raise HTTPException(
                 status_code=503,
@@ -141,8 +145,10 @@ class RAGService:
         self,
     ) -> tuple[VectorIndex, SemanticEmbedder] | None:
         """Lazily load VectorIndex and embedder once per server lifetime."""
+
         if self._semantic_checked:
             return self._semantic_pair
+
         self._semantic_checked = True
         try:
             v_index = VectorIndex.load(self.index_dir)
@@ -152,29 +158,42 @@ class RAGService:
             )
             embedder = SemanticEmbedder(model_name=model_name)
             self._semantic_pair = (v_index, embedder)
+
         except (VectorIndexError, OSError, RuntimeError):
             self._semantic_pair = None
+
         return self._semantic_pair
 
     def _read_snippet(
         self, file_path: str, start: int, end: int
     ) -> str:
         """Read a short preview snippet for a retrieved span."""
+
         target = Path(file_path)
+
         if not target.exists():
             target = self.corpus_path / file_path
+
         try:
+            # Safely reads text and returns at most 360 characters.
             content = target.read_text(encoding="utf-8", errors="replace")
             return content[start:end][:360].strip()
+
         except OSError:
             return ""
 
     @staticmethod
     def _matches_scope(file_path: str, scope: str) -> bool:
         """Return True if file_path matches the requested scope filter."""
+
+        # all accepts every file.
         if scope == "all":
             return True
+
+        # docs accepts Markdown, reStructuredText, and text files.
         is_doc = Path(file_path).suffix.lower() in {".md", ".rst", ".txt"}
+
+        # code accepts all non-document file types.
         return is_doc if scope == "docs" else not is_doc
 
     def _run_retrieval(
@@ -190,6 +209,7 @@ class RAGService:
         use_cache: bool = True,
     ) -> tuple[list[tuple[str, float]], BM25Index, bool]:
         """Execute lexical or hybrid retrieval with optional caching."""
+
         bm25_index = self._get_bm25()
         cleaned = query.strip()
         if not cleaned or not tokenize(cleaned):
@@ -251,6 +271,7 @@ class RAGService:
         bm25_index: BM25Index,
     ) -> list[SourceItem]:
         """Convert raw (chunk_id, score) hits into SourceItem models."""
+
         items: list[SourceItem] = []
         for rank, (chunk_id, score) in enumerate(hits, start=1):
             meta = bm25_index.chunk_metadata.get(chunk_id, {})
@@ -271,6 +292,7 @@ class RAGService:
 
     def search(self, req: SearchRequest) -> SearchResponse:
         """Handle POST /search."""
+
         hits, bm25_index, was_cached = self._run_retrieval(
             req.query,
             req.k,
@@ -290,6 +312,7 @@ class RAGService:
 
     def answer(self, req: AnswerRequest) -> AnswerResponse:
         """Handle POST /answer."""
+
         hits, bm25_index, _ = self._run_retrieval(
             req.query,
             req.k,
@@ -301,7 +324,9 @@ class RAGService:
             b=req.b,
             use_cache=req.use_cache,
         )
+
         sources = self._format_sources(hits, bm25_index)
+
         if not hits:
             return AnswerResponse(
                 query=req.query.strip(),
@@ -324,8 +349,10 @@ class RAGService:
                     req.model, req.query.strip(), context
                 )
             )
+
         except (ContextBuildError, ValueError) as err:
             raise HTTPException(status_code=400, detail=str(err)) from None
+
         except Exception as err:
             raise HTTPException(
                 status_code=500, detail=f"Generation failed: {err}"
@@ -345,10 +372,14 @@ def create_app(
     index_dir: Path,
 ) -> FastAPI:
     """Build and configure the FastAPI application."""
+
+    # Instantiates one RAGService per app.
+    # Defines FastAPI metadata and the web UI file path.
     service = RAGService(cfg, corpus_path, index_dir)
     app = FastAPI(title="RAG Against The Machine API", version="1.0.0")
     static_index = Path(__file__).parent / "static" / "index.html"
 
+    # root: serves index.html or returns 404.
     @app.get("/", response_class=FileResponse)
     def root() -> FileResponse:
         if not static_index.exists():
@@ -357,6 +388,7 @@ def create_app(
             )
         return FileResponse(static_index)
 
+    # /health: reports index status and chunk count.
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
         bm25_index = service._get_bm25()
@@ -366,15 +398,18 @@ def create_app(
             total_chunks=len(bm25_index.chunk_metadata),
         )
 
+    # /models: lists available LLM models.
     @app.get("/models", response_model=ModelsResponse)
     def models() -> ModelsResponse:
         items = [ModelInfo(**m) for m in service.registry.list_models()]
         return ModelsResponse(models=items)
 
+    # /search: executes the search handler.
     @app.post("/search", response_model=SearchResponse)
     def search_endpoint(req: SearchRequest) -> SearchResponse:
         return service.search(req)
 
+    # /answer: executes the answer handler.
     @app.post("/answer", response_model=AnswerResponse)
     def answer_endpoint(req: AnswerRequest) -> AnswerResponse:
         return service.answer(req)
@@ -390,5 +425,8 @@ def run_server(
     port: int = 8000,
 ) -> None:
     """Start the local Uvicorn HTTP server."""
+
+    # Creates the app from the supplied configuration and paths.
+    # Runs it on the requested host and port, defaulting to 127.0.0.1:8000.
     app = create_app(cfg, corpus_path, index_dir)
     uvicorn.run(app, host=host, port=port)

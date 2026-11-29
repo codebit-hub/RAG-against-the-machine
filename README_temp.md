@@ -12,6 +12,11 @@ https://www.geeksforgeeks.org/nlp/sentence-transformer/
 https://www.geeksforgeeks.org/python/understanding-python-pickling-example/
 https://www.geeksforgeeks.org/python/python-os-stat-method/
 https://www.geeksforgeeks.org/python/pickle-python-object-serialization/
+https://www.geeksforgeeks.org/python/fastapi-uvicorn/
+https://www.geeksforgeeks.org/python/introduction-to-fastapi/
+https://www.geeksforgeeks.org/python/building-restful-apis-with-fastapi/
+https://www.geeksforgeeks.org/node-js/what-is-restful-api/
+
 
 
 
@@ -32,6 +37,9 @@ in search create a check if a file gets removed or can't be found after the inde
 
 
 if Hybrid=True, but vector_embeddings.npy or vector_metadata.json is missing, the program quitely falls back to only lexical search. There should be a warning to sys.stderr.
+_semantic_checked ensures semantic loading is attempted only once.
+
+
 
 generator.generate_answer() verbose=true/false, if on return raw_output.strip()
 and clean output
