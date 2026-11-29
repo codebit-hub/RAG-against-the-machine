@@ -115,7 +115,7 @@ class RAGService:
         corpus_path: Path,
         index_dir: Path,
     ) -> None:
-        """Initializes the service with configuration and corpus/index paths."""
+        """Initializes service with configuration and corpus/index paths."""
 
         self.cfg = cfg
         self.corpus_path = corpus_path
