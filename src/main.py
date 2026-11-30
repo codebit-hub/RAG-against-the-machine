@@ -326,7 +326,12 @@ class Fire_CLI:
 
         overlap = int(self.cfg.get("chunk_overlap"))
         if overlap >= chunk_size:
-            overlap = max(chunk_size - 1, 0)
+            self._warn(
+                f"'overlap' ({overlap}) can't exceed "
+                f"'max_chunk_size' ({max_chunk_size}). "
+                "Using 0."
+            )
+            overlap = 0
 
         target_corpus = self._resolve_path(
             corpus_path, self.corpus_path, "corpus_path"
@@ -336,6 +341,7 @@ class Fire_CLI:
         target_index_dir = self._resolve_path(
             index_dir, self.index_dir, "index_dir"
         )
+        self._validate_dir(target_index_dir, "Index directory")
 
         try:
             if target_index_dir.exists() and not target_index_dir.is_dir():

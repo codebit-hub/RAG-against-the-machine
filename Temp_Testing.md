@@ -4,33 +4,11 @@ Here is a complete, copy-pasteable test suite covering every command, parameter,
 
 ---
 
-### 1. Global Initialization (`--config_path`)
 
-```bash
-# Default config.json
-uv run python -m src search "print"
-
-# Custom valid config file
-uv run python -m src --config_path=config.json search "print"
-
-# Non-existent config file (expects error)
-uv run python -m src --config_path=nonexistent.json search "print"
-
-# Directory passed as config_path (expects error)
-uv run python -m src --config_path=src search "print"
-
-# Empty / whitespace config_path (expects error)
-uv run python -m src --config_path="" search "print"
-uv run python -m src --config_path="   " search "print"
-
-# Null byte / control char in config_path (expects error)
-uv run python -m src --config_path=$'config\x00.json' search "print"
-uv run python -m src --config_path=$'config\n.json' search "print"
-```
 
 ---
 
-### 2. `index` (`max_chunk_size`, `corpus_path`, `index_dir`, `semantic`)
+### 1. `index` (`max_chunk_size`, `corpus_path`, `index_dir`, `semantic`)
 
 ```bash
 # Default run (uses config.json: test_repo, max_chunk_size=2000, semantic=False)
@@ -254,4 +232,29 @@ uv run python -m src serve --port="abc"
 uv run python -m src serve --corpus_path=missing_dir
 uv run python -m src serve --index_dir=missing_dir
 uv run python -m src serve --index_dir=$'bad\x00dir'
+```
+
+
+### 1. Global Initialization (`--config_path`)
+
+```bash
+# Default config.json
+uv run python -m src search "print"
+
+# Custom valid config file
+uv run python -m src --config_path=config.json search "print"
+
+# Non-existent config file (expects error)
+uv run python -m src --config_path=nonexistent.json search "print"
+
+# Directory passed as config_path (expects error)
+uv run python -m src --config_path=src search "print"
+
+# Empty / whitespace config_path (expects error)
+uv run python -m src --config_path="" search "print"
+uv run python -m src --config_path="   " search "print"
+
+# Null byte / control char in config_path (expects error)
+uv run python -m src --config_path=$'config\x00.json' search "print"
+uv run python -m src --config_path=$'config\n.json' search "print"
 ```

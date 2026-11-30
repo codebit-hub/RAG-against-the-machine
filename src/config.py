@@ -283,7 +283,7 @@ class ConfigManager:
                     or value <= 0
                 ):
                     self._warn(
-                        "'default_max_chunk_size' must be > 0. "
+                        f"'default_max_chunk_size' ({value}) must be > 0. "
                         "Clamping to default.")
                     self._config[key] = self._defaults[key]
                 else:
@@ -294,18 +294,21 @@ class ConfigManager:
                     "default_max_chunk_size",
                     self._defaults["default_max_chunk_size"])
                 if not isinstance(value, int) or isinstance(value, bool):
-                    self._warn("'chunk_overlap' must be an integer. Using 0.")
+                    self._warn(
+                        "'chunk_overlap' ({value}) must be an integer. "
+                        "Using 0.")
                     self._config[key] = 0
                 elif value < 0:
-                    self._warn("'chunk_overlap' must be >= 0. Using 0.")
+                    self._warn(
+                        f"'chunk_overlap' ({value}) must be >= 0. Using 0.")
                     self._config[key] = 0
                 elif value >= max_chunk:
                     self._warn(
-                        "'chunk_overlap' must be < "
+                        f"'chunk_overlap' ({value}) must be < "
                         f"'default_max_chunk_size' ({max_chunk}). "
-                        f"Clamping to {max(max_chunk - 1, 0)}."
+                        "Using zero."
                     )
-                    self._config[key] = max(max_chunk - 1, 0)
+                    self._config[key] = 0
                 else:
                     self._config[key] = value
 
