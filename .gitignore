@@ -9,7 +9,7 @@ __pycache__/
 
 # Data and Outputs
 data/processed/*
-data/output/*
+data/output/search_results
 # data/raw/*
 /data/raw/vllm-0.10.1/*
 !data/processed/.gitkeep
