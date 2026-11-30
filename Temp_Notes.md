@@ -4,18 +4,7 @@
 
 
 ### New resources:
-https://www.geeksforgeeks.org/numpy/python-numpy/
-https://www.geeksforgeeks.org/deep-learning/getting-started-with-pytorch/
-https://www.geeksforgeeks.org/nlp/what-is-text-embedding/
-https://www.geeksforgeeks.org/artificial-intelligence/automodel-and-auto-classes-in-hugging-face/
-https://www.geeksforgeeks.org/nlp/sentence-transformer/
-https://www.geeksforgeeks.org/python/understanding-python-pickling-example/
-https://www.geeksforgeeks.org/python/python-os-stat-method/
-https://www.geeksforgeeks.org/python/pickle-python-object-serialization/
-https://www.geeksforgeeks.org/python/fastapi-uvicorn/
-https://www.geeksforgeeks.org/python/introduction-to-fastapi/
-https://www.geeksforgeeks.org/python/building-restful-apis-with-fastapi/
-https://www.geeksforgeeks.org/node-js/what-is-restful-api/
+
 
 
 
@@ -167,7 +156,16 @@ def serve(
 )
 
 
-
+Evaluation of the project's recall performance is handled by a separate program we are provided by school. It is moulinette-ubuntu file in the project's root. We dont need to implement it ourselves. README.md explains this and provides even an additional tester that helps to evaluate misses in search results data/output/scripts/analyze_misses.py. The default repository for searching and retrieving is Code_/data/raw/vllm-0.10.1, but I am using test_repo for testing only.  I have updated the first line in README.md. I have also renamed and corrected Instructions section in README.md. I have decided not to implement table of contents in README.md. Notes directory and README_temp.md can be ignored as these are used for my temporary notes. I will remove all unnecessary files, outputs and directories before submission. this is not a submission directory, but a project one.  Campus machines are using python 3.13 or higher. We are all working on python 3.13 or higher version. Yes, --semantic=False should be set as default.
+My intent was to implement this proejct's subject requirements, but in addition to use it later as my personal local knowledge base search engine. I could replace vllm-0.10.1 repo with my personal data knowledge base, which I could search and generate grounded answers, not only with Qwen, but also with Gemini capabilities. In addition, I created config.py coupled with config.json for easy control of the programs default settings, which will allow me to use the program easier after some time. config.json was supposed to add an additional layer of security in a form of default settings the program could fall back if the user or evaluator starts entering incorrect/wrong/damaging inputs via terminal or web CLI.
+Help me to ensure robustness of validation of config.json inputs, so that config.py builds a valid _config dictionary which is used by program's modules for fall back. Also, check and ensure that all input data that can be passed via terminal and web cli is well validated or falls back to _config settings from config.py backed by config.json. We can use test_repo in config.json for now during this testing.
+Also, web and terminal cli enables passes of path arguments. Check and make sure that they are validated for empty, Null, "", \x00, before they are used. All path arguments must least to a valid path, otherwise there should be triggered a warning and the program either defaults to default values from config.json or aborts.
+Also, check that there is a single source of allowed extenstions that is specified in config.json. All modules should use fall back default values from validated _config dictionary in config.py.
+Also, in search function there seems missing a validation check that if a file gets removed or can't be found after the index has already been built, there should be a warning for that term that for it no grounded answer can be provided.
+Also, if Hybrid=True, but vector_embeddings.npy or vector_metadata.json is missing, the program quitely falls back to only lexical search. It is okey, but there should be a warning that the program defaults to lexical search outputted to sys.stderr.
+Also, and most importantly, check and ensure consistency of parameters, such as hybrid, expand, rerank, semantic, in all index, search, dataset search and answer and dataset answer functions. Does hybrid means the same as semantic option? Clarify my understanding. I understand that lexical search uses only BM25 scores, semantic option in index creates vector embeddings and enable cosine similarity scores and builds vector index. hybrid option i searching allows creating blended scores: lexical and cosine similarity, that improves the accuracy of the program. rerank option turns on rerank() function from CrossEncoderReranker class in raranker.py. But when is used reciprocal_rank_fusion() from hybrid.py? which flag or option activates it? Check and ensure consistency of used and passed options across all modules. These options must be included in the config.json and validated in config.py and in config.json should be set their default values which are used if evaluator does not specify anything at the program launch. For example, config.json must enable mandatory run of the program as default, which means all bonus features must be set to False in config.json.
+Analyze my aforesaid questions and notes. Design implementation strategy to make necessary fixes.
+Let's implement in code design improvements you have suggested and new fixes I am requesting above step by step.   But show what insersions, edits, modications in files you make.
 
 
 sentence-transformers/all-MiniLM-L6-v2 (Bi-Encoder): Used in your config.json (embed_model_name) for VectorIndex. It encodes queries and chunks independently into 384-dimensional vectors for fast cosine-similarity search.

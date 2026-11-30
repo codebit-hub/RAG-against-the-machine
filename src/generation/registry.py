@@ -6,6 +6,8 @@ Cascades across Gemini API tiers before falling back to the local LLM.
 import sys
 from typing import Protocol
 
+from src.config import ConfigManager
+
 
 class LLMBackend(Protocol):
     """Interface implemented by all local and remote LLM generators."""
@@ -23,8 +25,13 @@ class LLMBackend(Protocol):
 class LLMRegistry:
     """Lazily instantiates, caches, and cascades across LLM backends."""
 
-    def __init__(self, default_model_id: str) -> None:
+    def __init__(
+        self,
+        default_model_id: str,
+        cfg: ConfigManager | None = None,
+    ) -> None:
         self._default_model_id = default_model_id
+        self._cfg = cfg
         self._instances: dict[str, LLMBackend] = {}
 
     def list_models(self) -> list[dict[str, str]]:
@@ -59,9 +66,16 @@ class LLMRegistry:
         if key in {"local", self._default_model_id}:
             from src.generation.generator import LocalGenerator
 
-            backend: LLMBackend = LocalGenerator(
-                model_id=self._default_model_id
-            )
+            if self._cfg is not None:
+                backend: LLMBackend = LocalGenerator(
+                    model_id=self._default_model_id,
+                    max_new_tokens=int(self._cfg.get("max_new_tokens")),
+                    temperature=float(self._cfg.get("temperature")),
+                    device_map=str(self._cfg.get("device_map")),
+                    dtype=str(self._cfg.get("dtype")),
+                )
+            else:
+                backend = LocalGenerator(model_id=self._default_model_id)
             self._instances["local"] = backend
             return backend
 

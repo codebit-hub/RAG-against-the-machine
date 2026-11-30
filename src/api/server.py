@@ -3,13 +3,14 @@ Local HTTP API and responsive web UI server for the RAG pipeline.
 Built with FastAPI and Uvicorn using a zero-global-state factory pattern.
 """
 
+import sys
 from pathlib import Path
 from typing import Literal
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.config import ConfigManager
 from src.generation.prompts import ContextBuildError, build_context_string
@@ -24,7 +25,19 @@ from src.indexing.vector_index import (
 from src.retrieval.cache import IndexCache, QueryCache
 from src.retrieval.hybrid import search_hybrid
 from src.retrieval.query_expansion import QueryExpander
+from src.retrieval.reranker import CrossEncoderReranker
 from src.retrieval.search import search_bm25
+
+
+def _validate_clean_text(value: str) -> str:
+    """Reject blank strings, null bytes, and control characters."""
+
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("Query cannot be empty or whitespace-only.")
+    if "\x00" in cleaned or any(ord(ch) < 32 for ch in cleaned):
+        raise ValueError("Query contains null byte or control characters.")
+    return cleaned
 
 
 class SearchRequest(BaseModel):
@@ -34,11 +47,18 @@ class SearchRequest(BaseModel):
     k: int = Field(default=5, ge=1, le=50)
     hybrid: bool = False
     expand: bool = False
+    rerank: bool = False
     scope: Literal["all", "docs", "code"] = "all"
     lexical_weight: float = Field(default=0.75, ge=0.5, le=0.95)
     k1: float = Field(default=1.5, ge=0.5, le=3.0)
     b: float = Field(default=0.75, ge=0.0, le=1.0)
     use_cache: bool = True
+
+    @field_validator("query")
+    @classmethod
+    def check_query(cls, v: str) -> str:
+        """Validate query text."""
+        return _validate_clean_text(v)
 
 
 class SourceItem(BaseModel):
@@ -67,6 +87,7 @@ class AnswerRequest(BaseModel):
     k: int = Field(default=5, ge=1, le=20)
     hybrid: bool = False
     expand: bool = False
+    rerank: bool = False
     model: str = "local"
     scope: Literal["all", "docs", "code"] = "all"
     lexical_weight: float = Field(default=0.75, ge=0.5, le=0.95)
@@ -74,6 +95,12 @@ class AnswerRequest(BaseModel):
     b: float = Field(default=0.75, ge=0.0, le=1.0)
     use_cache: bool = True
     max_context_chars: int = Field(default=2000, ge=500, le=8000)
+
+    @field_validator("query")
+    @classmethod
+    def check_query(cls, v: str) -> str:
+        """Validate query text."""
+        return _validate_clean_text(v)
 
 
 class AnswerResponse(BaseModel):
@@ -123,7 +150,7 @@ class RAGService:
         self.index_cache = IndexCache()
         self.query_cache = QueryCache(index_dir / "query_cache.json")
         self.expander = QueryExpander()
-        self.registry = LLMRegistry(str(cfg.get("model_id")))
+        self.registry = LLMRegistry(str(cfg.get("model_id")), cfg=cfg)
         self._semantic_pair: (
             tuple[VectorIndex, SemanticEmbedder] | None
         ) = None
@@ -159,7 +186,12 @@ class RAGService:
             embedder = SemanticEmbedder(model_name=model_name)
             self._semantic_pair = (v_index, embedder)
 
-        except (VectorIndexError, OSError, RuntimeError):
+        except (VectorIndexError, OSError, RuntimeError) as err:
+            print(
+                f"Warning: Semantic index unavailable ({err}). "
+                "Falling back to lexical BM25.",
+                file=sys.stderr,
+            )
             self._semantic_pair = None
 
         return self._semantic_pair
@@ -169,15 +201,26 @@ class RAGService:
     ) -> str:
         """Read a short preview snippet for a retrieved span."""
 
+        if not file_path or "\x00" in file_path:
+            return ""
+
         target = Path(file_path)
 
         if not target.exists():
             target = self.corpus_path / file_path
 
+        if not target.is_file():
+            print(
+                f"Warning: Source file '{file_path}' is missing or removed; "
+                "no grounded answer can be provided for it.",
+                file=sys.stderr,
+            )
+            return ""
+
         try:
             # Safely reads text and returns at most 360 characters.
             content = target.read_text(encoding="utf-8", errors="replace")
-            return content[start:end][:360].strip()
+            return content[start:end + 1][:360].strip()
 
         except OSError:
             return ""
@@ -202,6 +245,7 @@ class RAGService:
         top_k: int,
         hybrid: bool,
         expand: bool,
+        rerank: bool = False,
         scope: str = "all",
         lexical_weight: float = 0.75,
         k1: float = 1.5,
@@ -215,10 +259,13 @@ class RAGService:
         if not cleaned or not tokenize(cleaned):
             return [], bm25_index, False
 
+        hybrid_method = str(self.cfg.get("hybrid_method"))
         sig = IndexCache.file_signature(
             self.index_dir / "bm25_index.json"
         )
-        scoped_sig = f"{sig}|{scope}|{lexical_weight:.2f}"
+        scoped_sig = (
+            f"{sig}|{scope}|{lexical_weight:.2f}|{rerank}|{hybrid_method}"
+        )
         key = self.query_cache.make_key(
             cleaned, top_k, hybrid, expand, k1, b, scoped_sig
         )
@@ -229,7 +276,11 @@ class RAGService:
 
         search_q = self.expander.expand(cleaned) if expand else cleaned
         sem_pair = self._get_semantic() if hybrid else None
-        fetch_k = min(top_k * 5, 100) if scope != "all" else top_k
+        fetch_k = (
+            min(max(top_k * 5, 25), 100)
+            if (scope != "all" or rerank)
+            else top_k
+        )
 
         if sem_pair is not None:
             v_index, embedder = sem_pair
@@ -244,6 +295,7 @@ class RAGService:
                 semantic_weight=sem_weight,
                 k1=k1,
                 b=b,
+                method=hybrid_method,
             )
         else:
             hits = search_bm25(
@@ -257,9 +309,18 @@ class RAGService:
                 f_path = str(meta.get("file_path", ""))
                 if self._matches_scope(f_path, scope):
                     filtered.append((cid, score))
-                if len(filtered) >= top_k:
+                if len(filtered) >= (25 if rerank else top_k):
                     break
             hits = filtered
+
+        if rerank and hits:
+            hits = CrossEncoderReranker().rerank(
+                cleaned,
+                hits,
+                bm25_index,
+                top_k=top_k,
+                corpus_path=self.corpus_path,
+            )
 
         if use_cache:
             self.query_cache.set(key, hits)
@@ -298,6 +359,7 @@ class RAGService:
             req.k,
             req.hybrid,
             req.expand,
+            rerank=req.rerank,
             scope=req.scope,
             lexical_weight=req.lexical_weight,
             k1=req.k1,
@@ -318,6 +380,7 @@ class RAGService:
             req.k,
             req.hybrid,
             req.expand,
+            rerank=req.rerank,
             scope=req.scope,
             lexical_weight=req.lexical_weight,
             k1=req.k1,

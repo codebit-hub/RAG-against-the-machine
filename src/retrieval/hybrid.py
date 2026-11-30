@@ -54,12 +54,13 @@ def search_hybrid(
     semantic_weight: float = 0.25,
     k1: float = 1.5,
     b: float = 0.75,
+    method: str = "blend",
 ) -> list[tuple[str, float]]:
     """
-    Rerank-first hybrid retrieval: fetch a BM25 candidate pool and
-    rerank it by blending normalized BM25 scores with cosine similarity.
+    Hybrid retrieval combining BM25 lexical and dense vector search.
+    Supports 'blend' (rerank-first score normalization) and 'rrf'
+    (Reciprocal Rank Fusion over independent lexical and semantic rankings).
     """
-    _ = rrf_k
 
     # Returns no results for negative top_k results or empty query.
     if k <= 0 or not query.strip():
@@ -74,12 +75,24 @@ def search_hybrid(
     lexical_hits = search_bm25(
         query, bm25_index, top_k=pool_k, k1=k1, b=b
     )
-    if not lexical_hits:
-        return []
 
     # Falls back to plain BM25 if vectors are unavailable.
     if vector_index.embeddings.size == 0 or not vector_index.chunk_ids:
         return lexical_hits[:k]
+
+    if method == "rrf":
+        semantic_hits = vector_index.search(query, embedder, k=pool_k)
+        return reciprocal_rank_fusion(
+            lexical_hits,
+            semantic_hits,
+            k=k,
+            rrf_k=rrf_k,
+            lexical_weight=lexical_weight,
+            semantic_weight=semantic_weight,
+        )
+
+    if not lexical_hits:
+        return []
 
     # Converts the query into an embedding with
     # fall back to BM25 if encoding fails.

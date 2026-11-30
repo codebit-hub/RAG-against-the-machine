@@ -13,6 +13,7 @@ from typing import Callable, Any
 
 from tqdm import tqdm
 
+from src.config import ConfigManager
 from src.indexing.traversal import (
     load_index_state,
     save_index_state,
@@ -200,11 +201,20 @@ def build_index(
     # Validates output_dir
     check_writable(output_dir, err_cls)
 
-    # Checks extentions
-    exts = allowed_exts or {
-        ".py", ".md", ".txt", ".rst", ".cpp", ".cc", ".cu", ".h",
-        ".toml", ".yaml", ".json", ".sh",
-    }
+    # Checks extensions using ConfigManager as single source of truth
+    if allowed_exts is not None:
+        exts = {ext.lower() for ext in allowed_exts}
+    elif config and "allowed_extensions" in config:
+        exts = {
+            str(ext).lower() for ext in config["allowed_extensions"]
+        }
+    else:
+        default_cfg = ConfigManager()
+        default_cfg.load("config.json")
+        exts = {
+            str(ext).lower()
+            for ext in default_cfg.get("allowed_extensions")
+        }
 
     # Sets default file names and signature
     state_file = output_dir / "index_state.json"

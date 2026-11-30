@@ -29,9 +29,16 @@ class LocalGenerator:
 
     def __init__(
         self,
-        model_id: str = "Qwen/Qwen3-0.6B"
+        model_id: str = "Qwen/Qwen3-0.6B",
+        max_new_tokens: int = 512,
+        temperature: float = 0.1,
+        device_map: str = "auto",
+        dtype: str = "auto",
     ) -> None:
         """Initializes LLM, using ../cache directory."""
+
+        self.max_new_tokens = max(1, int(max_new_tokens))
+        self.temperature = max(0.0, min(1.0, float(temperature)))
 
         # Load hf_home path
         hf_cache = os.environ.get("HF_HOME", "Default System Cache")
@@ -40,8 +47,8 @@ class LocalGenerator:
         self.pipeline: Any = pipeline(
             "text-generation",  # e.g. "translation", "sentiment-analysis"
             model=model_id,     # Qwen, Llama, Deepseek
-            device_map="auto",  # GPU or CPU for processing
-            dtype="auto"        # numeric precision
+            device_map=device_map,  # GPU or CPU for processing
+            dtype=dtype         # numeric precision
         )
 
     def generate_answer(
@@ -58,9 +65,9 @@ class LocalGenerator:
         # Generate output
         output = self.pipeline(
             message,             # sys+context+query
-            max_new_tokens=512,   # max output length
-            temperature=0.1,      # probable / deterministic
-            do_sample=True        # sampling, instead of top_k token
+            max_new_tokens=self.max_new_tokens,
+            temperature=self.temperature,
+            do_sample=self.temperature > 0.0,
         )
 
         # output =

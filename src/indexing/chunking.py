@@ -11,7 +11,6 @@ Syntax-aware chunking for corpus files
 """
 
 import re
-import copy
 from typing import Any
 
 from src.config import ConfigManager
@@ -23,7 +22,7 @@ def get_default_config(file_path: str = "config.json") -> dict[str, Any]:
     cfg = ConfigManager()
     cfg.load(file_path)
 
-    return copy.deepcopy(cfg._config)
+    return cfg.to_dict()
 
 
 def _resolve_defaults(

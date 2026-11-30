@@ -59,7 +59,7 @@ class CrossEncoderReranker:
             if not target.is_file():
                 return f"File: {raw_path}"
             text = target.read_text(encoding="utf-8", errors="replace")
-            return f"File: {raw_path}\n{text[start:end]}"
+            return f"File: {raw_path}\n{text[start:end + 1]}"
         except OSError:
             return f"File: {raw_path}"
 

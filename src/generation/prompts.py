@@ -22,6 +22,7 @@ Checks:
         Fix: Use safe fallback string to prevent hallucination.
     """
 
+import sys
 from pathlib import Path
 
 from src.indexing.idf import BM25Index
@@ -82,6 +83,11 @@ def build_context_from_sources(
     for src in sources:
         source_file = _resolve_source_file(src.file_path, repo_path)
         if source_file is None:
+            print(
+                f"Warning: Source file '{src.file_path}' is missing or "
+                "inaccessible; no grounded answer can be provided for it.",
+                file=sys.stderr,
+            )
             continue
 
         try:
@@ -101,7 +107,12 @@ def build_context_from_sources(
             context_blocks.append(block)
             current_char_count += len(block)
 
-        except (OSError, UnicodeDecodeError):
+        except (OSError, UnicodeDecodeError) as err:
+            print(
+                f"Warning: Cannot read source file '{src.file_path}' "
+                f"({err}); skipping for grounded context.",
+                file=sys.stderr,
+            )
             continue
 
     if not context_blocks:
@@ -146,11 +157,9 @@ def build_context_string(
             )
         )
 
-        output = build_context_from_sources(
-            sources, max_context_chars, repo_path
-        )
-
-    return output
+    return build_context_from_sources(
+        sources, max_context_chars, repo_path
+    )
 
 
 def format_rag_prompt(

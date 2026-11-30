@@ -63,6 +63,7 @@ from src.indexing.vector_index import (
 )
 from src.retrieval.hybrid import search_hybrid
 from src.retrieval.query_expansion import QueryExpander
+from src.retrieval.reranker import CrossEncoderReranker
 from src.dataset_runner import run_answer_dataset, run_search_dataset
 from src.generation.prompts import build_context_string, ContextBuildError
 from src.retrieval.cache import IndexCache, QueryCache
@@ -140,8 +141,10 @@ class Fire_CLI:
         if not cleaned:
             raise CLIError(f"'{name}' cannot be empty.")
 
-        if "\x00" in cleaned:
-            raise CLIError(f"Invalid '{name}': contains null byte.")
+        if "\x00" in cleaned or any(ord(ch) < 32 for ch in cleaned):
+            raise CLIError(
+                f"Invalid '{name}': contains null byte or control characters."
+            )
 
         if len(cleaned) > 4096:
             raise CLIError(
@@ -207,6 +210,44 @@ class Fire_CLI:
 
         return value
 
+    def _validate_bool(self, value: Any, default: bool, name: str) -> bool:
+        """Ensure CLI boolean flags are valid, falling back to config."""
+
+        if value is None:
+            return default
+
+        if isinstance(value, bool):
+            return value
+
+        self._warn(f"'{name}' must be a boolean. Using default ({default}).")
+        return default
+
+    def _warn_missing_source_files(
+        self,
+        hits: list[tuple[str, float]],
+        bm25_index: BM25Index,
+        corpus_path: Path,
+    ) -> None:
+        """Warn on stderr if any retrieved source file is missing on disk."""
+
+        seen: set[str] = set()
+        for chunk_id, _ in hits:
+            meta = bm25_index.chunk_metadata.get(chunk_id, {})
+            raw_path = str(meta.get("file_path", "")).strip()
+            if not raw_path or raw_path in seen:
+                continue
+            seen.add(raw_path)
+
+            candidate = Path(raw_path)
+            exists = candidate.is_file()
+            if not exists and not candidate.is_absolute():
+                exists = (corpus_path / candidate).is_file()
+            if not exists:
+                self._warn(
+                    f"Source file '{raw_path}' is missing or removed; "
+                    "no grounded answer can be provided for it."
+                )
+
     def _load_index_safely(self, index_dir: Path) -> BM25Index:
         """Load index and catch corruption or I/O errors."""
 
@@ -268,9 +309,13 @@ class Fire_CLI:
         max_chunk_size: int | None = None,
         corpus_path: str | None = None,
         index_dir: str | None = None,
-        semantic: bool = False
+        semantic: bool | None = None,
     ) -> None:
         """Ingest corpus files and build or update the BM25 index."""
+
+        use_semantic = self._validate_bool(
+            semantic, bool(self.cfg.get("semantic")), "semantic"
+        )
 
         # Validate inputs
         chunk_size = self._validate_positive_int(
@@ -314,7 +359,7 @@ class Fire_CLI:
             allowed_exts=self.allowed_exts,
             warn_fn=self._warn,
             err_cls=CLIError,
-            build_semantic=bool(semantic),
+            build_semantic=use_semantic,
             embed_model_name=embed_model,
             config=self.cfg.to_dict(),
         )
@@ -324,8 +369,9 @@ class Fire_CLI:
         query: str = "",
         k: int | None = None,
         index_dir: str | None = None,
-        hybrid: bool = False,
-        expand: bool = False
+        hybrid: bool | None = None,
+        expand: bool | None = None,
+        rerank: bool | None = None,
     ) -> None:
         """Return top-k sources for a single query."""
 
@@ -333,6 +379,15 @@ class Fire_CLI:
         query_str = self._validate_query(query)
         top_k = self._validate_positive_int(
             k, int(self.cfg.get("default_top_k")), "k"
+        )
+        use_hybrid = self._validate_bool(
+            hybrid, bool(self.cfg.get("hybrid")), "hybrid"
+        )
+        use_expand = self._validate_bool(
+            expand, bool(self.cfg.get("expand")), "expand"
+        )
+        use_rerank = self._validate_bool(
+            rerank, bool(self.cfg.get("rerank")), "rerank"
         )
         target_index_dir = self._resolve_path(
             index_dir, self.index_dir, "index_dir"
@@ -347,16 +402,22 @@ class Fire_CLI:
 
         k1 = float(self.cfg.get("bm25_k1"))
         b = float(self.cfg.get("bm25_b"))
+        lexical_weight = float(self.cfg.get("lexical_weight"))
+        semantic_weight = round(1.0 - lexical_weight, 4)
+        hybrid_method = str(self.cfg.get("hybrid_method"))
 
         # Expands query if expand=True
         search_query = (
-            QueryExpander().expand(query_str) if expand else query_str
+            QueryExpander().expand(query_str) if use_expand else query_str
         )
 
         # Generates an index fingerprint,
         # so cached results are invalidated after index changes.
         index_sig = IndexCache.file_signature(
             target_index_dir / "bm25_index.json"
+        )
+        full_sig = (
+            f"{index_sig}|{use_rerank}|{hybrid_method}|{lexical_weight:.2f}"
         )
 
         # Opens the JSON-based query-result cache.
@@ -365,11 +426,12 @@ class Fire_CLI:
         # Builds a cache key incorporating query, options,
         # BM25 settings, and index signature.
         cache_key = q_cache.make_key(
-            query_str, top_k, hybrid, expand, k1, b, index_sig
+            query_str, top_k, use_hybrid, use_expand, k1, b, full_sig
         )
 
         # Attempts to reuse previously computed search results.
         cached_results = q_cache.get(cache_key)
+        fetch_k = max(top_k, 25) if use_rerank else top_k
 
         try:
             if cached_results is not None:
@@ -377,7 +439,9 @@ class Fire_CLI:
             else:
                 # Combines lexical and semantic ranking for the query.
                 semantic_pair = (
-                    self._load_semantic(target_index_dir) if hybrid else None
+                    self._load_semantic(target_index_dir)
+                    if use_hybrid
+                    else None
                 )
                 if semantic_pair is not None:
                     v_index, embedder = semantic_pair
@@ -386,14 +450,25 @@ class Fire_CLI:
                         bm25_index,
                         v_index,
                         embedder,
-                        k=top_k,
+                        k=fetch_k,
+                        lexical_weight=lexical_weight,
+                        semantic_weight=semantic_weight,
                         k1=k1,
                         b=b,
+                        method=hybrid_method,
                     )
                 else:
                     # Falls back to lexical retrieval.
                     results = search_bm25(
-                        search_query, bm25_index, top_k=top_k, k1=k1, b=b
+                        search_query, bm25_index, top_k=fetch_k, k1=k1, b=b
+                    )
+                if use_rerank and results:
+                    results = CrossEncoderReranker().rerank(
+                        query_str,
+                        results,
+                        bm25_index,
+                        top_k=top_k,
+                        corpus_path=self.corpus_path,
                     )
                 # Stores newly generated results in the query cache
                 q_cache.set(cache_key, results)
@@ -404,6 +479,8 @@ class Fire_CLI:
         if not results:
             print("No matching context found.")
             return
+
+        self._warn_missing_source_files(results, bm25_index, self.corpus_path)
 
         # Prints each ranked result with score and source location.
         # Counting starting from 1, not 0.
@@ -423,9 +500,9 @@ class Fire_CLI:
         k: int | None = None,
         save_directory: str | None = None,
         index_dir: str | None = None,
-        hybrid: bool = False,
-        expand: bool = False,
-        rerank: bool = False,
+        hybrid: bool | None = None,
+        expand: bool | None = None,
+        rerank: bool | None = None,
     ) -> None:
         """Run search over a dataset and write StudentSearchResults JSON."""
 
@@ -449,6 +526,15 @@ class Fire_CLI:
         top_k = self._validate_positive_int(
             k, int(self.cfg.get("default_top_k")), "k"
         )
+        use_hybrid = self._validate_bool(
+            hybrid, bool(self.cfg.get("hybrid")), "hybrid"
+        )
+        use_expand = self._validate_bool(
+            expand, bool(self.cfg.get("expand")), "expand"
+        )
+        use_rerank = self._validate_bool(
+            rerank, bool(self.cfg.get("rerank")), "rerank"
+        )
         target_index_dir = self._resolve_path(
             index_dir, self.index_dir, "index_dir"
         )
@@ -458,7 +544,7 @@ class Fire_CLI:
 
         # Loads vector embedding index
         semantic_pair = (
-            self._load_semantic(target_index_dir) if hybrid else None
+            self._load_semantic(target_index_dir) if use_hybrid else None
         )
         v_index, embedder = (
             semantic_pair if semantic_pair is not None else (None, None)
@@ -473,8 +559,8 @@ class Fire_CLI:
             err_cls=CLIError,
             vector_index=v_index,
             embedder=embedder,
-            expand_query=bool(expand),
-            rerank=bool(rerank),
+            expand_query=use_expand,
+            rerank=use_rerank,
         )
         print(f"Saved student_search_results to '{out_file}'.")
 
@@ -484,82 +570,103 @@ class Fire_CLI:
         k: int | None = None,
         corpus_path: str | None = None,
         index_dir: str | None = None,
-        hybrid: bool = False,
-        expand: bool = False,
-        model: str = "local",
+        hybrid: bool | None = None,
+        expand: bool | None = None,
+        rerank: bool | None = None,
+        model: str | None = None,
         verbose: bool = False,
     ) -> None:
         """Answer a single query based on retrieved context."""
 
-        if not isinstance(query, str) or not query.strip():
-            raise CLIError("Query must be a non-empty string.")
-        query_str = query.strip()
-
-        top_k = (
-            int(k)
-            if k is not None
-            else int(self.cfg.get("default_top_k"))
+        query_str = self._validate_query(query)
+        top_k = self._validate_positive_int(
+            k, int(self.cfg.get("default_top_k")), "k"
         )
-        if top_k < 1:
-            raise CLIError("k must be a positive integer.")
+        use_hybrid = self._validate_bool(
+            hybrid, bool(self.cfg.get("hybrid")), "hybrid"
+        )
+        use_expand = self._validate_bool(
+            expand, bool(self.cfg.get("expand")), "expand"
+        )
+        use_rerank = self._validate_bool(
+            rerank, bool(self.cfg.get("rerank")), "rerank"
+        )
+
+        default_model = str(self.cfg.get("default_model"))
+        if model is None or not str(model).strip():
+            if model is not None:
+                self._warn(
+                    f"'model' cannot be empty. "
+                    f"Using default ({default_model})."
+                )
+            selected_model = default_model
+        else:
+            selected_model = str(model).strip()
 
         c_path = self._resolve_path(
             corpus_path, self.corpus_path, "corpus_path"
         )
-
         self._validate_dir(c_path, "Corpus directory")
 
         idx_dir = self._resolve_path(
             index_dir, self.index_dir, "index_dir"
         )
+        bm25_index = self._load_index_safely(idx_dir)
 
-        index_file = idx_dir / "bm25_index.json"
-
-        if not index_file.is_file():
-            raise CLIError(
-                f"Index not found at '{index_file}'. Run 'index' first."
-            )
-
-        # Load lexical index
-        bm25_index = IndexCache().load_bm25(idx_dir)
-
-        # Validate tokanized query if its tokens present in index
-        # Unsupported queries can't be answered by default
+        # Validate tokenized query if its tokens are searchable
         if not tokenize(query_str):
             print("I cannot answer this based on the provided context.")
             return
 
-        # Peforms search
+        # Performs search
         print(f"Searching index for top {top_k} contexts...")
 
         search_q = (
-            QueryExpander().expand(query_str) if expand else query_str
+            QueryExpander().expand(query_str) if use_expand else query_str
         )
         k1 = float(self.cfg.get("bm25_k1"))
         b = float(self.cfg.get("bm25_b"))
+        lexical_weight = float(self.cfg.get("lexical_weight"))
+        semantic_weight = round(1.0 - lexical_weight, 4)
+        hybrid_method = str(self.cfg.get("hybrid_method"))
+        fetch_k = max(top_k, 25) if use_rerank else top_k
 
-        if hybrid:
-            v_index = VectorIndex.load(idx_dir)
-            embedder = SemanticEmbedder(
-                str(self.cfg.get("embed_model_name"))
-            )
+        semantic_pair = (
+            self._load_semantic(idx_dir) if use_hybrid else None
+        )
+        if semantic_pair is not None:
+            v_index, embedder = semantic_pair
             hits = search_hybrid(
                 search_q,
                 bm25_index,
                 v_index,
                 embedder,
-                k=top_k,
+                k=fetch_k,
+                lexical_weight=lexical_weight,
+                semantic_weight=semantic_weight,
                 k1=k1,
                 b=b,
+                method=hybrid_method,
             )
         else:
             hits = search_bm25(
-                search_q, bm25_index, top_k=top_k, k1=k1, b=b
+                search_q, bm25_index, top_k=fetch_k, k1=k1, b=b
+            )
+
+        if use_rerank and hits:
+            hits = CrossEncoderReranker().rerank(
+                query_str,
+                hits,
+                bm25_index,
+                top_k=top_k,
+                corpus_path=c_path,
             )
 
         if not hits:
             print("I cannot answer this based on the provided context.")
             return
+
+        self._warn_missing_source_files(hits, bm25_index, c_path)
 
         # Outputs formatted results
         print("\nRetrieved Sources:")
@@ -570,39 +677,41 @@ class Fire_CLI:
             end = meta.get("last_character_index", 0)
             print(f"[{rank}] Score: {score:.4f} | {f_path} ({start}-{end})")
 
-        # Generate answer
-
-        # Obtain context window size
-        max_ctx = int(self.cfg.get("max_context_chars"))
-
         # Build context
+        max_ctx = int(self.cfg.get("max_context_chars"))
         try:
             context = build_context_string(
                 hits, bm25_index, c_path, max_ctx
             )
-
         except ContextBuildError as err:
-            raise CLIError(str(err)) from None
+            self._warn(str(err))
+            print("I cannot answer this based on the provided context.")
+            return
 
         # Output verbose or cleaned - final only answer
         if verbose:
-            print(f"\n--- Full Context Sent to {model} ---\n{context}\n")
+            print(
+                f"\n--- Full Context Sent to {selected_model} ---\n"
+                f"{context}\n"
+            )
 
-        print(f"\nGenerating answer via {model}...")
+        print(f"\nGenerating answer via {selected_model}...")
 
         try:
             from src.generation.registry import LLMRegistry
 
-            registry = LLMRegistry(str(self.cfg.get("model_id")))
+            registry = LLMRegistry(
+                str(self.cfg.get("model_id")), cfg=self.cfg
+            )
 
             answer_text, used_model = registry.generate_with_fallback(
-                str(model), query_str, context, verbose=bool(verbose)
+                selected_model, query_str, context, verbose=bool(verbose)
             )
 
         except Exception as err:
             raise CLIError(f"Answer generation failed: {err}") from None
 
-        if used_model != str(model):
+        if used_model != selected_model:
             print(f"[Fallback active — answered by: {used_model}]")
 
         print(f"\n{answer_text}\n")
@@ -613,7 +722,7 @@ class Fire_CLI:
         save_directory: str | None = None,
         corpus_path: str | None = None,
         index_dir: str | None = None,
-        model: str = "local",
+        model: str | None = None,
     ) -> None:
         """Generate answers for a dataset and write JSON output."""
 
@@ -629,6 +738,7 @@ class Fire_CLI:
             Path(),
             "student_search_results_path",
         )
+        self._validate_file(res_path, "Search results file")
 
         out_dir = self._resolve_path(save_directory, Path(), "save_directory")
 
@@ -642,6 +752,17 @@ class Fire_CLI:
             index_dir, self.index_dir, "index_dir"
         )
 
+        default_model = str(self.cfg.get("default_model"))
+        if model is None or not str(model).strip():
+            if model is not None:
+                self._warn(
+                    f"'model' cannot be empty. "
+                    f"Using default ({default_model})."
+                )
+            selected_model = default_model
+        else:
+            selected_model = str(model).strip()
+
         # Loads lexical index
         bm25_index = self._load_index_safely(target_index_dir)
 
@@ -654,7 +775,7 @@ class Fire_CLI:
             save_directory=out_dir,
             warn_fn=self._warn,
             err_cls=CLIError,
-            model=str(model),
+            model=selected_model,
         )
         print(f"Saved student_search_results_and_answer to '{out_file}'.")
 

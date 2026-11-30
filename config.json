@@ -26,11 +26,20 @@
     // default_top_k must be > 0
     // bm25_k1: term saturation (usually 1.2 to 2.0, must be >= 0)
     // bm25_b: length normalization (must be between 0.0 and 1.0)
+    // Bonus feature flags (all false by default for mandatory evaluation)
+    // hybrid_method: "blend" (rerank-first) or "rrf" (reciprocal rank fusion)
     "default_top_k": 5,
     "bm25_k1": 1.5,
     "bm25_b": 0.45,
+    "semantic": false,
+    "hybrid": false,
+    "expand": false,
+    "rerank": false,
+    "hybrid_method": "blend",
+    "lexical_weight": 0.75,
 
     # 5. LLM Generation
+    // default_model: "local" or a Gemini tier (e.g. "gemini-3.8-flash")
     // model_id: connected LLMs
     // embed_model_name: bi-encoder for semantic 384-D vectors (cosine score)
     // max_context_chars prevents hitting token limits (approx 12000)
@@ -38,6 +47,7 @@
     // temperature controls randomness (0.0 to 1.0)
     // memory mapping (CPU/VCPU/auto): only auto
     // dtype (precision): only auto
+    "default_model": "local",
     "model_id": "Qwen/Qwen3-0.6B",
     "embed_model_name": "sentence-transformers/all-MiniLM-L6-v2",
     "max_context_chars": 3000,

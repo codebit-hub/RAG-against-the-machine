@@ -38,6 +38,13 @@ class ConfigManager:
             "default_top_k": 5,
             "bm25_k1": 1.5,
             "bm25_b": 0.75,
+            "semantic": False,
+            "hybrid": False,
+            "expand": False,
+            "rerank": False,
+            "hybrid_method": "blend",
+            "lexical_weight": 0.75,
+            "default_model": "local",
             "model_id": "Qwen/Qwen3-0.6B",
             "max_context_chars": 12000,
             "max_new_tokens": 512,
@@ -98,6 +105,17 @@ class ConfigManager:
 
     def load(self, filepath: str) -> None:
         """Loads config from JSON, supporting comments."""
+
+        if (
+            not isinstance(filepath, str)
+            or not filepath.strip()
+            or "\x00" in filepath
+        ):
+            self._warn(
+                "Invalid config filepath. Proceeding with default settings."
+            )
+            self._config = copy.deepcopy(self._defaults)
+            return
 
         raw_lines: list[str] = []
 
@@ -255,7 +273,8 @@ class ConfigManager:
                         "Clamping to default.")
                     self._config[key] = copy.deepcopy(self._defaults[key])
                 else:
-                    self._config[key] = list(dict.fromkeys(value))
+                    normalized = [ext.strip().lower() for ext in value]
+                    self._config[key] = list(dict.fromkeys(normalized))
 
             elif key == "default_max_chunk_size":
                 if (
@@ -334,6 +353,55 @@ class ConfigManager:
                     self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = float(value)
+
+            elif key in {"semantic", "hybrid", "expand", "rerank"}:
+                if not isinstance(value, bool):
+                    self._warn(
+                        f"'{key}' must be a boolean. Using default."
+                    )
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = value
+
+            elif key == "hybrid_method":
+                if (
+                    not isinstance(value, str)
+                    or value.strip().lower() not in {"blend", "rrf"}
+                ):
+                    self._warn(
+                        "'hybrid_method' must be 'blend' or 'rrf'. "
+                        "Using default."
+                    )
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = value.strip().lower()
+
+            elif key == "lexical_weight":
+                if (
+                    not isinstance(value, (int, float))
+                    or isinstance(value, bool)
+                ):
+                    self._warn(
+                        "'lexical_weight' must be numeric. Using default."
+                    )
+                    self._config[key] = self._defaults[key]
+                elif not (0.0 <= float(value) <= 1.0):
+                    self._warn(
+                        "'lexical_weight' must be between 0.0 and 1.0. "
+                        "Using default."
+                    )
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = float(value)
+
+            elif key == "default_model":
+                if not isinstance(value, str) or not value.strip():
+                    self._warn(
+                        "'default_model' cannot be empty. Using default."
+                    )
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = value.strip()
 
             elif key == "model_id":
                 if not isinstance(value, str) or not value.strip():

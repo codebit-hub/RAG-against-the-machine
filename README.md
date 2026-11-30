@@ -1,3 +1,5 @@
+*This project has been created as part of the 42 curriculum by dporhomo.*
+
 # RAG-against-the-machine
 
 ## Description
@@ -98,7 +100,7 @@ With the bonus and optional features integrated, the system has evolved into a h
 * **ML, Embeddings & Progress:** `torch`, `transformers`, `tqdm`.
 
 
-## Installation & Setup
+## Installations
 
 * **Configure Cache Paths (42 School / Quota-Limited Machines):**
 * Redirect Hugging Face (`HF_HOME`) and `uv` (`UV_CACHE_DIR`) caches to a large local partition (e.g., `/goinfre` or `/sgoinfre`) before installing PyTorch, Sentence-Transformers, and Qwen weights.
@@ -349,6 +351,11 @@ INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
 
 * [Dot Product Calculation](https://www.geeksforgeeks.org/maths/dot-product/) — Vector dot product ($\mathbf{a} \cdot \mathbf{b} = \sum a_i b_i$) and angular relationship ($\Vert{}\mathbf{a}\Vert{}\Vert{}\mathbf{b}\Vert{}\cos\theta$).
 * [Cosine Similarity in Python](https://www.geeksforgeeks.org/python/how-to-calculate-cosine-similarity-in-python/) — Computing normalized vector similarity for dense retrieval.
+* [Python NumPy Guide](https://www.geeksforgeeks.org/numpy/python-numpy/) — Vectorized float32 array operations, matrix dot products, and `.npy` persistence for dense embeddings.
+* [Getting Started with PyTorch](https://www.geeksforgeeks.org/deep-learning/getting-started-with-pytorch/) — Tensor operations, `torch.no_grad()` inference, and L2 normalization on CPU/GPU.
+* [What is Text Embedding?](https://www.geeksforgeeks.org/nlp/what-is-text-embedding/) — Conceptual overview of dense semantic vector representations for text.
+* [Sentence Transformer Guide](https://www.geeksforgeeks.org/nlp/sentence-transformer/) — Bi-encoder architectures and mean-pooled sentence embeddings (`all-MiniLM-L6-v2`).
+* [AutoModel and Auto Classes in Hugging Face](https://www.geeksforgeeks.org/artificial-intelligence/automodel-and-auto-classes-in-hugging-face/) — Loading tokenizers and models dynamically via `AutoTokenizer`, `AutoModel`, and `AutoModelForSequenceClassification`.
 * [Hugging Face Transformers Pipelines Docs](https://huggingface.co/docs/transformers/main_classes/pipelines) — Official API reference for local inference pipelines.
 * [Transformers Pipeline Guide (GeeksforGeeks)](https://www.geeksforgeeks.org/deep-learning/transformers-pipeline/) — Practical usage patterns for local model execution.
 
@@ -366,11 +373,19 @@ INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
 * [Python `pathlib` Reference](https://www.w3schools.com/python/ref_module_pathlib.asp) & [`pathlib` Guide](https://www.geeksforgeeks.org/python/pathlib-module-in-python/) — Cross-platform filesystem traversal and path manipulation.
 * [Python `hashlib` Reference](https://www.w3schools.com/python/ref_module_hashlib.asp) & [MD5 Hashing in Python](https://www.geeksforgeeks.org/python/md5-hash-python/) — Content fingerprinting for incremental indexing and cache keys.
 * [Shallow Copy vs. Deep Copy in Python](https://www.geeksforgeeks.org/python/copy-python-deep-copy-shallow-copy/) — Safe state isolation for cached index structures.
+* [Python `os.stat()` Method](https://www.geeksforgeeks.org/python/python-os-stat-method/) — Reading file size and nanosecond modification timestamps (`st_mtime_ns`) for index cache invalidation.
+* [Python `pickle` Object Serialization](https://www.geeksforgeeks.org/python/pickle-python-object-serialization/) & [Understanding Python Pickling](https://www.geeksforgeeks.org/python/understanding-python-pickling-example/) — Binary serialization of `BM25Index` for fast cold-start disk caching.
 
 ### CLI & Developer Tooling
 
 * [Python Fire Module](https://www.geeksforgeeks.org/python/python-fire-module/) — Automatic CLI generation from Python classes and functions.
 * [Progress Bars in Python (`tqdm`)](https://www.geeksforgeeks.org/python/progress-bars-in-python/) — Terminal progress reporting for indexing and batch evaluation.
+
+### Web API & HTTP Server
+
+* [What is a RESTful API?](https://www.geeksforgeeks.org/node-js/what-is-restful-api/) — Core HTTP/REST principles behind the `/health`, `/models`, `/search`, and `/answer` endpoints.
+* [Introduction to FastAPI](https://www.geeksforgeeks.org/python/introduction-to-fastapi/) & [Building RESTful APIs with FastAPI](https://www.geeksforgeeks.org/python/building-restful-apis-with-fastapi/) — Request/response schema validation with Pydantic and typed route handlers.
+* [FastAPI with Uvicorn](https://www.geeksforgeeks.org/python/fastapi-uvicorn/) — Serving the local FastAPI application and static Web UI via ASGI.
 
 ### AI Usage
 

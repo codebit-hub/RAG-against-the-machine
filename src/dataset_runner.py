@@ -139,6 +139,9 @@ def run_search_dataset(
     # Collects input data
     k1 = float(cfg.get("bm25_k1"))
     b = float(cfg.get("bm25_b"))
+    lexical_weight = float(cfg.get("lexical_weight"))
+    semantic_weight = round(1.0 - lexical_weight, 4)
+    hybrid_method = str(cfg.get("hybrid_method"))
     expander = QueryExpander() if expand_query else None
     reranker = CrossEncoderReranker() if rerank else None
     fetch_k = max(top_k, 25) if reranker is not None else top_k
@@ -163,8 +166,11 @@ def run_search_dataset(
                     vector_index,
                     embedder,
                     k=fetch_k,
+                    lexical_weight=lexical_weight,
+                    semantic_weight=semantic_weight,
                     k1=k1,
                     b=b,
+                    method=hybrid_method,
                 )
             else:
                 hits = search_bm25(
@@ -228,7 +234,7 @@ def run_answer_dataset(
     # Loads model and default params
     from src.generation.registry import LLMRegistry
 
-    registry = LLMRegistry(str(cfg.get("model_id")))
+    registry = LLMRegistry(str(cfg.get("model_id")), cfg=cfg)
     max_chars = int(cfg.get("max_context_chars"))
     answered: list[MinimalAnswer] = []
 
