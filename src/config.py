@@ -304,9 +304,8 @@ class ConfigManager:
                     self._config[key] = 0
                 elif value >= max_chunk:
                     self._warn(
-                        f"'chunk_overlap' ({value}) must be < "
-                        f"'default_max_chunk_size' ({max_chunk}). "
-                        "Using zero."
+                        f"Chunk overlap ({value}) must be less than "
+                        f"chunk size ({max_chunk}). Using zero."
                     )
                     self._config[key] = 0
                 else:
