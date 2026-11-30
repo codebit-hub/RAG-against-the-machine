@@ -57,8 +57,8 @@ Here is a complete, copy-pasteable test suite covering every command, parameter,
 
 ```bash
 # Basic positional & keyword query
-uv run python -m src search "print"
-uv run python -m src search --query="print" --k=3
+==uv run python -m src search "print"
+==uv run python -m src search --query="print" --k=3
 
 # All bonus flags enabled individually & together
 uv run python -m src search "print" --k=5 --hybrid=True

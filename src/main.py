@@ -288,6 +288,16 @@ class Fire_CLI:
         if value is None:
             return default
 
+        if isinstance(value, str):
+            try:
+                value = int(value.strip())
+
+            except ValueError:
+                value = None
+                # self._warn(
+                #     f"'{name}' isn't valid. Using default ({default}).")
+                # return default
+
         if isinstance(value, bool) or not isinstance(value, int):
             self._warn(
                 f"'{name}' must be an integer. Using default ({default})."
