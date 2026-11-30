@@ -1688,3 +1688,24 @@ uv run python data/output/scripts/analyze_misses.py
 
 
 
+Ran list scripts in data/output/scripts/
+Analyzed analyze_misses.py:L1-101
+
+[analyze_misses.py](file:///home/denis/PROJECTS/ML04/RAG/Code_/data/output/scripts/analyze_misses.py) is a diagnostic script that identifies **which questions failed `Recall@5`** by comparing your search output JSON (`StudentSearchResults`) against the ground-truth `AnsweredQuestions` JSON.
+
+### 1. What It Identifies & Tests
+- **Missed questions at top-$k$ (`k=5`):** It pairs each predicted entry with its corresponding ground-truth entry (via `zip(preds, truths)`) and tests whether **any** of the top-$k$ `retrieved_sources` matches **any** ground-truth `sources` entry (`hit = any(_spans_overlap(ps, ts) ...)`).
+- **Diagnostic output:** Whenever `not hit`, it increments `misses` and prints the question text, the expected `TRUTH` file paths and character spans, and the `TOP 1..k` predicted file paths and spans, followed by `Total misses at Recall@5: <misses> / <total>`.
+
+### 2. Core Comparison (`_spans_overlap`)
+In [`_spans_overlap`](file:///home/denis/PROJECTS/ML04/RAG/Code_/data/output/scripts/analyze_misses.py#L24-L36), two source spans count as a match **if and only if**:
+1. **Path match:** After normalizing `\` to `/`, one `file_path` ends with the other:
+   ```python
+   p_path.endswith(t_path) or t_path.endswith(p_path)
+   ```
+2. **Character-range overlap:** The two `[first_character_index, last_character_index]` intervals intersect by at least 1 character:
+   ```python
+   max(p_start, t_start) < min(p_end, t_end)
+   ```
+
+*(Note: unlike `moulinette-ubuntu`, which checks an IoU > 0.05 threshold and exact `file_path` equality, `analyze_misses.py` uses any positive character overlap and suffix-based path matching as a fast local diagnostic.)*
