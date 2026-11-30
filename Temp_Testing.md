@@ -12,43 +12,43 @@ Here is a complete, copy-pasteable test suite covering every command, parameter,
 
 ```bash
 # Default run (uses config.json: test_repo, max_chunk_size=2000, semantic=False)
-uv run python -m src index
+==uv run python -m src index
 
 # Explicit mandatory parameters
-uv run python -m src index --max_chunk_size=500 --corpus_path=data/raw/test_repo --index_dir=data/processed
+==uv run python -m src index --max_chunk_size=500 --corpus_path=data/raw/test_repo --index_dir=data/processed
 
 # Build with semantic embeddings enabled
-uv run python -m src index --max_chunk_size=500 --semantic=True
+==uv run python -m src index --max_chunk_size=500 --semantic=True
 
 # Explicit semantic=False
-uv run python -m src index --semantic=False
+==uv run python -m src index --semantic=False
 
 # Edge cases: invalid max_chunk_size (expects warning, falls back to 2000)
-uv run python -m src index --max_chunk_size=0
-uv run python -m src index --max_chunk_size=-100
-uv run python -m src index --max_chunk_size=True
-uv run python -m src index --max_chunk_size="abc"
+==uv run python -m src index --max_chunk_size=0
+==uv run python -m src index --max_chunk_size=-100
+==uv run python -m src index --max_chunk_size=True
+==uv run python -m src index --max_chunk_size="abc"
 
 # Edge cases: chunk_size smaller than config chunk_overlap (200) -> clamps overlap
-uv run python -m src index --max_chunk_size=50
+==uv run python -m src index --max_chunk_size=50
 
 # Edge cases: invalid semantic flag (expects warning, falls back to config False)
-uv run python -m src index --semantic="yes"
-uv run python -m src index --semantic=123
+==uv run python -m src index --semantic="yes"
+==uv run python -m src index --semantic=123
 
 # Edge cases: invalid corpus_path (expects error)
-uv run python -m src index --corpus_path=data/raw/does_not_exist
-uv run python -m src index --corpus_path=config.json
-uv run python -m src index --corpus_path=""
-uv run python -m src index --corpus_path=$'data/raw/\x00test'
+==uv run python -m src index --corpus_path=data/raw/does_not_exist
+==uv run python -m src index --corpus_path=config.json
+==uv run python -m src index --corpus_path=""
+==uv run python -m src index --corpus_path=$'data/raw/\x00test'
 
 # Edge cases: empty directory with no indexable files (expects error: "No valid files found to index.")
-uv run python -m src index --corpus_path=data/raw/test_empty_repo
+==uv run python -m src index --corpus_path=data/raw/test_empty_repo
 
 # Edge cases: invalid index_dir (file instead of dir, null byte, empty) (expects error)
-uv run python -m src index --index_dir=config.json
-uv run python -m src index --index_dir=""
-uv run python -m src index --index_dir=$'data/\x00processed'
+==uv run python -m src index --index_dir=config.json
+==uv run python -m src index --index_dir=""
+==uv run python -m src index --index_dir=$'data/\x00processed'
 ```
 
 ---

@@ -153,6 +153,96 @@ class Fire_CLI:
 
         return Path(cleaned).expanduser()
 
+    def _resolve_index_dir(self, index_dir: Any) -> Path:
+        """Sanitize index_dir and fall back to config default with warning."""
+
+        if index_dir is None:
+            return self.index_dir
+
+        if not isinstance(index_dir, str):
+            self._warn(
+                f"Invalid 'index_dir': expected path string. "
+                f"Using default '{self.index_dir}'."
+            )
+            return self.index_dir
+
+        cleaned = index_dir.strip()
+        if not cleaned:
+            self._warn(
+                f"'index_dir' cannot be empty. "
+                f"Using default '{self.index_dir}'."
+            )
+            return self.index_dir
+
+        if "\x00" in cleaned or any(ord(ch) < 32 for ch in cleaned):
+            self._warn(
+                "Invalid 'index_dir': contains null byte or control chars. "
+                f"Using default '{self.index_dir}'."
+            )
+            return self.index_dir
+
+        if len(cleaned) > 4096:
+            self._warn(
+                "Invalid 'index_dir': path exceeds 4096 characters. "
+                f"Using default '{self.index_dir}'."
+            )
+            return self.index_dir
+
+        candidate = Path(cleaned).expanduser()
+        try:
+            if candidate.exists() and not candidate.is_dir():
+                self._warn(
+                    f"Index path '{candidate}' is a file, not a directory. "
+                    f"Using default '{self.index_dir}'."
+                )
+                return self.index_dir
+        except OSError as err:
+            self._warn(
+                f"Invalid 'index_dir' '{candidate}' ({err}). "
+                f"Using default '{self.index_dir}'."
+            )
+            return self.index_dir
+
+        return candidate
+
+    def _validate_index_output_dir(
+        self,
+        path: Path,
+        default: Path,
+    ) -> Path:
+        """Ensure index output dir exists and is writable, else fall back."""
+
+        try:
+            if path.exists() and not path.is_dir():
+                if path != default:
+                    self._warn(
+                        f"Index path '{path}' is a file, not a directory. "
+                        f"Using default '{default}'."
+                    )
+                    return default
+                raise CLIError(
+                    f"Default index path '{default}' is a file, "
+                    "not a directory."
+                )
+
+            path.mkdir(parents=True, exist_ok=True)
+            probe = path / ".rag_write_probe"
+            probe.touch(exist_ok=True)
+            probe.unlink()
+            return path
+
+        except OSError as err:
+            if path != default:
+                self._warn(
+                    f"Index directory '{path}' is unusable ({err}). "
+                    f"Using default '{default}'."
+                )
+                return default
+            raise CLIError(
+                f"Default index directory '{default}' cannot be written to: "
+                f"{err}."
+            ) from None
+
     def _validate_dir(self, path: Path, label: str) -> None:
         """Verify directory exists without leaking OS path error."""
 
@@ -338,22 +428,10 @@ class Fire_CLI:
         )
         self._validate_dir(target_corpus, "Corpus directory")
 
-        target_index_dir = self._resolve_path(
-            index_dir, self.index_dir, "index_dir"
+        target_index_dir = self._resolve_index_dir(index_dir)
+        target_index_dir = self._validate_index_output_dir(
+            target_index_dir, self.index_dir
         )
-        self._validate_dir(target_index_dir, "Index directory")
-
-        try:
-            if target_index_dir.exists() and not target_index_dir.is_dir():
-                raise CLIError(
-                    f"Index path '{target_index_dir}' is a file, "
-                    "not a directory."
-                )
-
-        except OSError as err:
-            raise CLIError(
-                f"Invalid index_dir '{target_index_dir}': {err}."
-            ) from None
 
         # Build index
         embed_model = str(self.cfg.get("embed_model_name"))
@@ -395,9 +473,7 @@ class Fire_CLI:
         use_rerank = self._validate_bool(
             rerank, bool(self.cfg.get("rerank")), "rerank"
         )
-        target_index_dir = self._resolve_path(
-            index_dir, self.index_dir, "index_dir"
-        )
+        target_index_dir = self._resolve_index_dir(index_dir)
 
         # Load BM25Index
         bm25_index = self._load_index_safely(target_index_dir)
@@ -541,9 +617,7 @@ class Fire_CLI:
         use_rerank = self._validate_bool(
             rerank, bool(self.cfg.get("rerank")), "rerank"
         )
-        target_index_dir = self._resolve_path(
-            index_dir, self.index_dir, "index_dir"
-        )
+        target_index_dir = self._resolve_index_dir(index_dir)
 
         # Loads lexical index
         bm25_index = self._load_index_safely(target_index_dir)
@@ -614,9 +688,7 @@ class Fire_CLI:
         )
         self._validate_dir(c_path, "Corpus directory")
 
-        idx_dir = self._resolve_path(
-            index_dir, self.index_dir, "index_dir"
-        )
+        idx_dir = self._resolve_index_dir(index_dir)
         bm25_index = self._load_index_safely(idx_dir)
 
         # Validate tokenized query if its tokens are searchable
@@ -754,9 +826,7 @@ class Fire_CLI:
 
         self._validate_dir(target_corpus, "Corpus directory")
 
-        target_index_dir = self._resolve_path(
-            index_dir, self.index_dir, "index_dir"
-        )
+        target_index_dir = self._resolve_index_dir(index_dir)
 
         default_model = str(self.cfg.get("default_model"))
         if model is None or not str(model).strip():
@@ -800,9 +870,7 @@ class Fire_CLI:
         )
         self._validate_dir(target_corpus, "Corpus directory")
 
-        target_index_dir = self._resolve_path(
-            index_dir, self.index_dir, "index_dir"
-        )
+        target_index_dir = self._resolve_index_dir(index_dir)
         self._validate_dir(target_index_dir, "Index directory")
 
         valid_port = self._validate_positive_int(port, 8000, "port")
