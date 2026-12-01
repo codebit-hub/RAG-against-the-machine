@@ -171,6 +171,13 @@ PY
 ### 1. Index the Corpus
 
 * **Command (Lexical + Semantic Vector Index):**
+
+*Options:*
+`--max_chunk_size: int`
+`--corpus_path: str`
+`--index_dir: str`
+`--semantic: bool`
+
 ```bash
 uv run python -m src index --semantic=True
 
@@ -193,6 +200,14 @@ Ingestion complete! Indexed 16817 chunks under data/processed
 
 ### 2. CLI Single-Query Search & Answer Generation
 
+*Options:*
+`--query: str`
+`--k: int`
+`---index_dir: str`
+`--hybrid: bool`
+`--expand: bool`
+`--rerank: bool`
+
 * **Search Only (`--hybrid=True`):**
 ```bash
 uv run python -m src search \
@@ -207,6 +222,18 @@ uv run python -m src search \
 
 
 * **Grounded Answer Generation (`--verbose=True` inspects fallback tier & context):**
+
+*Options:*
+`--query: Any`
+`--k: int`
+`--corpus_path: str`
+`--index_dir: str`
+`--hybrid: bool`
+`--expand: bool`
+`--rerank: bool`
+`--model: str`
+`--verbose: bool`
+
 ```bash
 uv run python -m src answer \
   --question="How do you configure data parallel deployment in vLLM?" \
@@ -235,7 +262,27 @@ To configure data parallel deployment in vLLM, launch `vllm serve` with `--data-
 
 ### 3. Batch Dataset Execution & Evaluation
 
+
 * **Batch Search & Answer:**
+
+*Batch Search Options:
+`--dataset_path: str`
+`--k: int`
+`--save_directory`
+`--index_dir: str`
+`--hybrid: bool`
+`--expand: bool`
+`--rerank: bool`
+
+
+*Batch Answer Options:
+`--student_search_results_path: str`
+`--save_directory: str`
+`--corpus_path: str`
+`--index_dir: str`
+`--model: str`
+
+
 ```bash
 uv run python -m src search_dataset \
   --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
