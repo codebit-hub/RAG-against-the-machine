@@ -35,13 +35,13 @@ install:
 .PHONY: run
 run: install
 	@echo "Running RAG CLI..."
-	$(PYTHON) -m $(SRC_DIR)
+	$(PYTHON) -m $(SRC_DIR) index
 
 # Debugging
 .PHONY: debug
 debug: install
 	@echo "Running RAG CLI in Debug Mode..."
-	$(PYTHON) -m pdb -m $(SRC_DIR)
+	$(PYTHON) -m pdb -m $(SRC_DIR) index
 
 # Validation
 .PHONY: lint

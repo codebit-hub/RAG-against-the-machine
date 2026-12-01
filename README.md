@@ -212,7 +212,7 @@ Ingestion complete! Indexed 16817 chunks under data/processed
 ```bash
 uv run python -m src search \
   --query="How do you configure data parallel deployment in vLLM?" \
-  --top_k=5 \
+  --k=5 \
   --hybrid=True
 
 ```
@@ -236,7 +236,7 @@ uv run python -m src search \
 
 ```bash
 uv run python -m src answer \
-  --question="How do you configure data parallel deployment in vLLM?" \
+  --query="How do you configure data parallel deployment in vLLM?" \
   --hybrid=True \
   --model=gemini-3.8-flash \
   --verbose=True
@@ -614,11 +614,11 @@ uv run python -m src index --semantic=True
 # 2. Single-query hybrid search & verbose answer generation
 uv run python -m src search \
   --query="How do you configure data parallel deployment in vLLM?" \
-  --top_k=5 \
+  --k=5 \
   --hybrid=True
 
 uv run python -m src answer \
-  --question="How do you configure data parallel deployment in vLLM?" \
+  --query="How do you configure data parallel deployment in vLLM?" \
   --hybrid=True \
   --model=gemini-3.8-flash \
   --verbose=True
