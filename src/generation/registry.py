@@ -92,7 +92,23 @@ class LLMRegistry:
         """Build ordered list of tiers ending with the local LLM."""
 
         key = primary.strip() or "local"
+
         if key in {"local", self._default_model_id}:
+            return ["local"]
+
+        supported_gemini_models = {
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+            "gemini-3.5-flash-lite"
+        }
+
+        # Undefined models clamped to Qwen
+        if key not in supported_gemini_models:
+            print(
+                f"Warning: Model '{key}' is undefined. "
+                f"\nClamping to default model.",
+                file=sys.stderr,
+            )
             return ["local"]
 
         default_tiers = [
@@ -101,10 +117,12 @@ class LLMRegistry:
             "gemini-3.5-flash-lite",
             "local",
         ]
+
         chain = [key]
         for tier in default_tiers:
             if tier not in chain:
                 chain.append(tier)
+
         return chain
 
     def generate_with_fallback(

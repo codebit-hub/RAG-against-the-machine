@@ -142,35 +142,35 @@ Here is a complete, copy-pasteable test suite covering every command, parameter,
 
 ```bash
 # Default local model (Qwen/Qwen3-0.6B)
-uv run python -m src answer "How do I print?"
+==uv run python -m src answer "How do I print?"
 
 # Full flags with verbose output
-uv run python -m src answer "How do I print?" \
+==uv run python -m src answer "How do I print?" \
   --k=3 --corpus_path=data/raw/test_repo --index_dir=data/processed \
   --hybrid=True --expand=True --rerank=True --model=local --verbose=True
 
 # Gemini API tier (falls back to local if GEMINI_API_KEY is missing/unavailable)
-uv run python -m src answer "How do I print?" --model=gemini-3.8-flash
+==uv run python -m src answer "How do I print?" --model=gemini-3.8-flash
 
 # Edge cases: invalid / unknown model name (expects error: "Unsupported model backend")
-uv run python -m src answer "How do I print?" --model=nonexistent-llm
+==uv run python -m src answer "How do I print?" --model=nonexistent-llm
 
 # Edge cases: empty / whitespace model (expects warning, falls back to default_model="local")
-uv run python -m src answer "How do I print?" --model=""
-uv run python -m src answer "How do I print?" --model="   "
+==uv run python -m src answer "How do I print?" --model=""
+==uv run python -m src answer "How do I print?" --model="   "
 
 # Edge cases: empty / stopword-only / punctuation queries
-uv run python -m src answer ""                 # expects error
-uv run python -m src answer "   "              # expects error
-uv run python -m src answer "the and or"       # expects "I cannot answer this based on the provided context."
+==uv run python -m src answer ""                 # expects error
+==uv run python -m src answer "   "              # expects error
+==uv run python -m src answer "the and or"       # expects "I cannot answer this based on the provided context."
 
 # Edge cases: invalid k / booleans (expects warning, falls back to config)
-uv run python -m src answer "How do I print?" --k=0 --hybrid="nope" --expand=123 --rerank="bad"
+==uv run python -m src answer "How do I print?" --k=0 --hybrid="nope" --expand=123 --rerank="bad"
 
 # Edge cases: invalid corpus_path or index_dir (expects error)
-uv run python -m src answer "How do I print?" --corpus_path=missing_dir
-uv run python -m src answer "How do I print?" --index_dir=missing_dir
-uv run python -m src answer "How do I print?" --corpus_path=$'bad\x00path'
+==uv run python -m src answer "How do I print?" --corpus_path=missing_dir
+==uv run python -m src answer "How do I print?" --index_dir=missing_dir
+==uv run python -m src answer "How do I print?" --corpus_path=$'bad\x00path'
 
 # Edge case: file deleted after indexing
 # 1) Index test_repo, 2) temporarily rename/move a matched file, 3) run:
@@ -189,7 +189,7 @@ uv run python -m src answer_dataset \
   --save_directory=data/output/search_results_and_answer/tmp_test
 
 # Explicit corpus, index, and Gemini model
-uv run python -m src answer_dataset \
+==uv run python -m src answer_dataset \
   --student_search_results_path=data/output/search_results/tmp_test/dataset_code_public2.json \
   --save_directory=data/output/search_results_and_answer/tmp_test \
   --corpus_path=data/raw/test_repo \
@@ -197,16 +197,16 @@ uv run python -m src answer_dataset \
   --model=gemini-3.8-flash
 
 # Edge cases: missing required args (expects error)
-uv run python -m src answer_dataset --save_directory=data/output/search_results_and_answer/tmp_test
-uv run python -m src answer_dataset --student_search_results_path=data/output/search_results/tmp_test/dataset_code_public2.json
+==uv run python -m src answer_dataset --save_directory=data/output/search_results_and_answer/tmp_test
+==uv run python -m src answer_dataset --student_search_results_path=data/output/search_results/tmp_test/dataset_code_public2.json
 
 # Edge cases: invalid student_search_results_path (missing, dir, malformed JSON, wrong schema) (expects error)
-uv run python -m src answer_dataset --student_search_results_path=missing.json --save_directory=data/output/search_results_and_answer/tmp_test
-uv run python -m src answer_dataset --student_search_results_path=data/output --save_directory=data/output/search_results_and_answer/tmp_test
-uv run python -m src answer_dataset --student_search_results_path=config.json --save_directory=data/output/search_results_and_answer/tmp_test
+==uv run python -m src answer_dataset --student_search_results_path=missing.json --save_directory=data/output/search_results_and_answer/tmp_test
+==uv run python -m src answer_dataset --student_search_results_path=data/output --save_directory=data/output/search_results_and_answer/tmp_test
+==uv run python -m src answer_dataset --student_search_results_path=config.json --save_directory=data/output/search_results_and_answer/tmp_test
 
 # Edge cases: empty model (expects warning, falls back to "local")
-uv run python -m src answer_dataset \
+==uv run python -m src answer_dataset \
   --student_search_results_path=data/output/search_results/tmp_test/dataset_code_public2.json \
   --save_directory=data/output/search_results_and_answer/tmp_test \
   --model=""
