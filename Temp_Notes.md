@@ -1709,3 +1709,25 @@ In [`_spans_overlap`](file:///home/denis/PROJECTS/ML04/RAG/Code_/data/output/scr
    ```
 
 *(Note: unlike `moulinette-ubuntu`, which checks an IoU > 0.05 threshold and exact `file_path` equality, `analyze_misses.py` uses any positive character overlap and suffix-based path matching as a fast local diagnostic.)*
+
+
+
+
+
+
+
+In this codebase, `--hybrid=True` (`"hybrid_method": "rrf"`) and `--rerank=True` operate at **different stages** of the pipeline and use **different model architectures**:
+
+| Aspect | `--hybrid=True` + `"hybrid_method": "rrf"` | `--rerank=True` (`CrossEncoderReranker`) |
+| :--- | :--- | :--- |
+| **Pipeline stage** | **First-stage retrieval & fusion** ([hybrid.py](file:///home/denis/PROJECTS/ML04/RAG/Code_/src/retrieval/hybrid.py#L83-L92)) | **Second-stage candidate refinement** ([reranker.py](file:///home/denis/PROJECTS/ML04/RAG/Code_/src/retrieval/reranker.py#L66-L113)) |
+| **Models / signals** | BM25 lexical + `all-MiniLM-L6-v2` **bi-encoder** (precomputed chunk embeddings) | `cross-encoder/ms-marco-MiniLM-L-6-v2` **cross-encoder** |
+| **How it scores** | Runs BM25 and vector search independently (`pool_k = max(k * 5, 50)`), then fuses by **rank position**: $\sum \frac{\text{weight}}{60 + \text{rank}}$ | Reads raw chunk text from disk and runs joint cross-attention over every `(query, chunk)` pair |
+| **Can find chunks with 0 keyword overlap?** | **Yes** — `vector_index.search()` searches all dense embeddings independently of BM25 | **No** — it only reorders the top `max(k, 25)` candidates already returned by BM25 (or hybrid) |
+| **Prerequisites** | Requires semantic index (`index --semantic=True`); otherwise warns and falls back to BM25 | Works with **BM25 alone** (`--hybrid=False`) or combined with hybrid (`--hybrid=True --rerank=True`) |
+| **Query-time cost** | Fast on CPU (encodes 1 query + matrix multiply) | Slower on CPU (reads up to 25 files/spans from disk + 25-pair transformer forward pass) |
+
+### In short
+- **`--hybrid=True` + `"rrf"`** widens **recall** by combining keyword ranking (BM25) and semantic ranking (bi-encoder) into one candidate list.
+- **`--rerank=True`** improves **precision/ordering** of the top `max(k, 25)` candidates by reading the actual text and scoring query–chunk interaction directly.
+- They are **complementary**: you can run `--rerank=True` alone on top of BM25, `--hybrid=True` alone, or both together (`--hybrid=True --rerank=True`).

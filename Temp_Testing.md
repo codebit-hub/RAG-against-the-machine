@@ -258,3 +258,194 @@ uv run python -m src --config_path="   " search "print"
 uv run python -m src --config_path=$'config\x00.json' search "print"
 uv run python -m src --config_path=$'config\n.json' search "print"
 ```
+
+
+Step 8 CLI Phase
+
+    config.json/config.py
+
+
+    Fire_CLI Testing
+        # Normal run -> should build and save bm25_index.json (exit 0)
+
+            ```bash
+            uv run python -m src.main index --corpus_path=data/raw/test_repo --max_chunk_size=500
+            ```
+
+        # Degenerate max_chunk_size -> should warn to stderr, clamp to default, and succeed (exit 0)
+
+            ```bash
+            uv run python -m src.main index --corpus_path=data/raw/test_repo --max_chunk_size=0
+            uv run python -m src.main index --corpus_path=data/raw/test_repo --max_chunk_size=-10
+            uv run python -m src.main index --corpus_path=data/raw/test_repo --max_chunk_size="abc"
+            ```
+
+        # Missing corpus -> should fail with CLIError (exit 1)
+
+            ```bash
+            uv run python -m src.main index --corpus_path=data/raw/does_not_exist
+            ```
+
+        # Degenerate k -> should warn, clamp to default, and still search (exit 0)
+
+            ```bash
+            uv run python -m src.main search "hello" --k=0
+            uv run python -m src.main search "hello" --k=-5
+            uv run python -m src.main search "hello" --k="abc"
+            ```
+
+        # Degenerate queries -> should fail with CLIError (exit 1)
+
+            ```bash
+            uv run python -m src.main search ""
+            uv run python -m src.main search "   "
+            uv run python -m src.main search "!!!@@@###"
+            ```
+
+            # Missing index directory -> should fail with CLIError (exit 1)
+
+            ```bash
+            uv run python -m src.main search "hello" --index_dir=data/nonexistent_dir
+            ```
+
+        # Degenerate queries -> should fail fast WITHOUT loading PyTorch/Qwen
+
+            ```bash
+            uv run python -m src.main answer ""
+            uv run python -m src.main answer "!!!@@@###" --corpus_path=data/raw/test_repo
+            ```
+
+            # Missing corpus -> should fail fast with CLIError (exit 1)
+
+            ```bash
+            uv run python -m src.main answer "What does main do?" --corpus_path=data/raw/does_not_exist
+            ```
+
+            # Normal end-to-end run -> should retrieve context and generate concise answer (exit 0)
+
+            ```bash
+            uv run python -m src.main answer "What does main do?" --k=3 --corpus_path=data/raw/test_repo
+            ```
+
+        # Index: integer edge cases
+
+            ```bash
+            uv run python -m src.main index --max_chunk_size=1
+            uv run python -m src.main index --max_chunk_size=-1
+            uv run python -m src.main index --max_chunk_size=0
+            uv run python -m src.main index --max_chunk_size=1.5
+            uv run python -m src.main index --max_chunk_size=abc
+            uv run python -m src.main index --max_chunk_size=true
+            uv run python -m src.main index --max_chunk_size=false
+            uv run python -m src.main index --max_chunk_size=
+            ```
+
+        # Index: path edge cases
+
+            ```bash
+            uv run python -m src.main index --corpus_path=
+            uv run python -m src.main index --corpus_path='   '
+            uv run python -m src.main index --corpus_path=/nonexistent/corpus
+            uv run python -m src.main index --corpus_path=data/raw/README.md
+            uv run python -m src.main index --corpus_path='~/Documents'
+            uv run python -m src.main index --corpus_path=data/raw --index_dir=
+            uv run python -m src.main index --corpus_path=data/raw --index_dir=/nonexistent/index
+            uv run python -m src.main index --corpus_path=/tmp/empty-rag-corpus --index_dir=data/processed
+            ```
+
+        # Index empty repo
+        Create an empty corpus and path containing no supported extensions for additional coverage:
+
+            ```bash
+            mkdir -p /tmp/empty-rag-corpus
+            uv run python -m src.main index --corpus_path=/tmp/empty-rag-corpus --index_dir=data/processed
+            ```
+
+        # Search: valid operations
+
+            ```bash
+            uv run python -m src.main search --query="print"
+            uv run python -m src.main search --query="hello" --k=5
+            uv run python -m src.main search --query="tisk" --k=10 --index_dir=data/processed
+            uv run python -m src.main search "печать" 5 data/processed
+            uv run python -m src.main search --query="tisknout"
+            uv run python -m src.main search --query="zzzzzz-no-such-term"
+
+        # Search: query edge cases
+
+            ```bash
+            uv run python -m src.main search
+            uv run python -m src.main search --query=None
+            uv run python -m src.main search --query=
+            uv run python -m src.main search --query='   '
+            uv run python -m src.main search --query='!!!'
+            uv run python -m src.main search --query='123456'
+            uv run python -m src.main search --query=$'line1\nline2'
+
+        # Search: top-k edge cases
+
+            ```bash
+            uv run python -m src.main search --query="test" --k=1
+            uv run python -m src.main search --query="test" --k=-1
+            uv run python -m src.main search --query="test" --k=0
+            uv run python -m src.main search --query="test" --k=1.5
+            uv run python -m src.main search --query="test" --k=abc
+            uv run python -m src.main search --query="test" --k=true
+            uv run python -m src.main search --query="test" --k=false
+            uv run python -m src.main search --query="test" --k=
+            ```
+
+        # Test missing, malformed, or corrupt persistent indexes:
+
+            ```bash
+            rm -f /tmp/no-index/bm25_index.json
+            mkdir -p /tmp/no-index
+            uv run python -m src.main search --query="test" --index_dir=/tmp/no-index
+
+            mkdir -p /tmp/corrupt-index
+            printf '{bad json' >/tmp/corrupt-index/bm25_index.json
+            uv run python -m src.main search --query="test" --index_dir=/tmp/corrupt-index
+
+            printf '\xff\xfe\xfa' >/tmp/corrupt-index/bm25_index.json
+            uv run python -m src.main search --query="test" --index_dir=/tmp/corrupt-index
+            ```
+
+        # Answer: query edge cases
+
+            ```bash
+            uv run python -m src.main answer
+            uv run python -m src.main answer --query=None
+            uv run python -m src.main answer --query=
+            uv run python -m src.main answer --query='   '
+            uv run python -m src.main answer --query='!!!'
+            uv run python -m src.main answer --query='123'
+            ```
+
+        # Unknown commands and arguments
+
+            ```bash
+            uv run python -m src.main unknown
+            uv run python -m src.main index --unknown_argument=123
+            uv run python -m src.main search --unknown_argument=123
+            uv run python -m src.main answer --unknown_argument=123
+            uv run python -m src.main --unknown_argument=123
+            ```
+
+    Dataset Operations
+
+
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public2.json \
+  --save_directory=data/output/search_results \
+  --hybrid=True
+
+uv run python -m src answer_dataset \
+  --student_search_results_path=data/output/search_results/dataset_code_public2.json \
+  --save_directory=data/output/search_results/AnsweredQuestions \
+  --model=gemini-3.8-flash
+
+  ./moulinette-ubuntu evaluate_student_search_results   data/output/search_results/UnansweredQuestions/dataset_docs_public.json   data/datasets/AnsweredQuestions/dataset_docs_public.json   --k=10 --max_context_length=2000
+
+./moulinette-ubuntu evaluate_student_search_results   data/output/search_results/UnansweredQuestions/dataset_code_public.json   data/datasets/AnsweredQuestions/dataset_code_public.json   --k=10 --max_context_length=2000
+
+

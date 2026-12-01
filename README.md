@@ -100,7 +100,7 @@ With the bonus and optional features integrated, the system has evolved into a h
 * **ML, Embeddings & Progress:** `torch`, `transformers`, `tqdm`.
 
 
-## Installations
+## Instructions
 
 * **Configure Cache Paths (42 School / Quota-Limited Machines):**
 * Redirect Hugging Face (`HF_HOME`) and `uv` (`UV_CACHE_DIR`) caches to a large local partition (e.g., `/goinfre` or `/sgoinfre`) before installing PyTorch, Sentence-Transformers, and Qwen weights.
@@ -309,13 +309,52 @@ Saved student_search_results to 'data/output/search_results/UnansweredQuestions/
 
 
 * **Evaluate Retrieval (`moulinette-ubuntu`):**
+
+*Dataset Testing*
+```bash
+uv run python -m src index
+```
+
+Output:
+
+Traversing: 100%|██████████████████████████████| 2621/2621 [00:00<00:00, 6282.20file/s]
+Chunking: 100%|███████████████████████████████| 2621/2621 [00:00<00:00, 10914.57file/s]
+Tokenizing: 100%|████████████████████████████| 16408/16408 [01:05<00:00, 251.02chunk/s]
+Ingestion complete! Indexed 16408 chunks under data/processed
+
+
+```bash
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions
+```
+
+Output:
+
+Searching Dataset: 100%|█████████████████████████| 100/100 [00:02<00:00, 39.49it/s]
+Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_docs_public.json'.
+
+```bash
+uv run python -m src search_dataset \
+  --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
+  --k=10 \
+  --save_directory=data/output/search_results/UnansweredQuestions
+```
+
+Output:
+Searching Dataset: 100%|███████████████████████████| 99/99 [00:02<00:00, 34.08it/s]
+Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_code_public.json'.
+
+Evaluation (42 Prague only):
+
 ```bash
 ./moulinette-ubuntu evaluate_student_search_results \
   data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
   data/datasets/AnsweredQuestions/dataset_docs_public.json \
   --k=10 --max_context_length=2000
-
 ```
+
 ```bash
 ./moulinette-ubuntu evaluate_student_search_results \
   data/output/search_results/UnansweredQuestions/dataset_code_public.json \
@@ -516,6 +555,37 @@ INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
 
 * **Cross-Encoder Disabled by Default:** Kept `--rerank=False` by default after benchmarking `ms-marco-MiniLM-L-6-v2` showed a `12.2%` drop in Code `Recall@1` (`55.6%` $\rightarrow$ `43.4%`) and ~5 minutes of CPU runtime per dataset.
 
+`Hybrid_method` is only active when `hybrid` retrieval is enabled (`hybrid=True` via CLI/API/config) and a semantic vector index (vector_embeddings.npy + vector_metadata.json) is present.
+
+It is read from ConfigManager (config.py) and passed as `method=hybrid_method` into search_hybrid() (hybrid.py) during searching.
+
+`"blend"` (default): Fetches max(k * 5, 50) BM25 candidates, scores those candidates with cosine similarity, min-max normalizes both, and blends them with lexical_weight / semantic_weight.
+
+`"rrf"`: Runs vector_index.search (query, embedder, k=pool_k) independently and fuses the lexical and semantic rankings using reciprocal_rank_fusion().
+
+*How to Test `"blend"` vs. `"rrf"`*
+
+1. **Make sure a semantic vector index exists** (already present in `data/processed/` for `test_repo`, or build one with `--semantic=True`):
+   ```bash
+   uv run python -m src index --semantic=True
+   ```
+2. **Test `"blend"`** (current `config.json` setting):
+   ```bash
+   uv run python -m src search "print" --k=5 --hybrid=True
+   ```
+3. **Test `"rrf"`** by temporarily setting `"hybrid_method": "rrf"` in `config.json` (or passing a separate `--config_path=config_rrf.json` without editing `config.json`):
+   ```bash
+   uv run python -m src --config_path=config_rrf.json search "print" --k=5 --hybrid=True
+   ```
+   *(Because `hybrid_method` is part of the `QueryCache` key, switching between `"blend"` and `"rrf"` will compute and cache each method's scores independently—you will see RRF scores around `0.01–0.02` vs. blended scores in `0.0–1.0`.)*
+
+4. **Test invalid `hybrid_method` fallback** (e.g., `"hybrid_method": "invalid"` in a test config):
+   `ConfigManager` prints `Warning: 'hybrid_method' must be 'blend' or 'rrf'. Using default.` and falls back to `"blend"`.
+
+5. **Standalone RRF unit smoke test:**
+   ```bash
+   uv run python -m src.retrieval.hybrid
+   ```
 
 * **Moderate Length Normalization (`bm25_b = 0.45`):** Lowered `b` from `0.75` to `0.45` to prevent short stub chunks from outranking detailed documentation spans under `--max_context_length=2000`.
 
@@ -585,47 +655,25 @@ uv run python -m src serve --host=127.0.0.1 --port=8000
 
 * **Syntax-Aware Chunking & Metadata Field Boosting (`src/indexing/chunking.py`, `src/indexing/indexer.py`):**
 * Split Markdown on fence-safe `#`/`##`/`###` boundaries and Python on `class`/`def`/`async def` boundaries (`max_chunk_size=2000`, `overlap=200`).
-
-
 * Prepended `File:` and `Section:` heading breadcrumbs (doubled for `.md`/`.rst`) and `Symbol:` signatures for `.py` to apply BM25F-style field weighting.
-
-
 
 
 * **Code-Aware Tokenization & Stemming Fixes (`src/indexing/tokenizer.py`):**
 * Preserved verbatim `snake_case`/`camelCase` identifiers alongside split sub-tokens, `NFKD` diacritic folding, and English stopword filtering.
-
-
 * Added trailing double-consonant collapsing (`_collapse_double_consonant`) after `-ing`/`-ed` stripping so `"embedding"` stems to `"embed"` instead of `"embedd"` (matching `LLM.embed()`).
-
-
 * Added regex joining (`\b([A-Za-z]{2,})-(\d+)\b`) to emit `gpt2` from `"GPT-2"`, aligning prose queries with identifiers like `GPT2LMHeadModel`.
-
-
 
 
 * **BM25 Coverage, Test Penalty & IDF Stem Precision (`src/retrieval/search.py`):**
 * Added unique query-term coverage multiplier (`1.0 + 0.30 * coverage`) to prioritize chunks matching distinct query terms over single-term repetition.
-
-
 * Applied soft downweight (`0.65x`) to `/tests/` and `tests/` paths unless `"test"`/`"tests"` appears in the query, preventing unit tests from crowding out docs and source files.
-
-
 * Added IDF-weighted, precision-squared filename-stem boost (`1.0 + 0.20 * min(idf_weight, 2.5) * (stem_precision ** 2)`) to resolve sibling collisions (e.g., `data_parallel_deployment.md` over `expert_parallel_deployment.md`).
-
-
 
 
 * **Rerank-First Hybrid Fusion & Cosine Normalization (`src/retrieval/hybrid.py`):**
 * Retained rerank-first candidate pooling (`pool_k = max(k * 5, 50)`) with `0.75` lexical / `0.25` semantic linear blending over parallel RRF after empirical RRF regression testing.
-
-
 * Min-max normalized `all-MiniLM-L6-v2` cosine similarities across the top-50 candidate pool (`(cos_val - min_cos) / cos_span`) to match the `[0, 1]` BM25 range and eliminate ~15x semantic compression.
-
-
 * Removed per-file rank decay (`0.93 ** seen`) after confirming it penalized valid multi-chunk hits inside long documentation files.
-
-
 
 
 * **BM25 Length Normalization Tuning (`config.json`):**
@@ -636,8 +684,10 @@ uv run python -m src serve --host=127.0.0.1 --port=8000
 * Benchmarked `cross-encoder/ms-marco-MiniLM-L-6-v2` (`--rerank=True`) and disabled it by default (`--rerank=False`) after it reduced Code `Recall@1` by 12.2% (`55.6%` $\rightarrow$ `43.4%`) and added ~5 min CPU latency per dataset.
 
 
-
-
 * **Final Recall Performance (`moulinette-ubuntu`, `--k=10 --max_context_length=2000`, `--hybrid=True`):**
+
+
 * **Docs (`100` questions):** `Recall@1`: **63.0%** | `Recall@3`: **83.0%** | `Recall@5`: **89.0%** (91.0% raw top-5 before 2,000-char context truncation) | `Recall@10`: **94.0%** (up from 89.0%).
+
+
 * **Code (`99` questions):** `Recall@1`: **58.6%** (up from 55.6%) | `Recall@3`: **81.8%** (up from 72.7%) | `Recall@5`: **84.8%** (up from 78.8%) | `Recall@10`: **91.9%** (up from 88.9%).
