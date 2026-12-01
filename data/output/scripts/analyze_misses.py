@@ -11,8 +11,10 @@ from typing import Any
 
 def _extract_entries(data: Any) -> list[dict[str, Any]]:
     """Extract question entries from either Answered or Student JSON."""
+
     if isinstance(data, list):
         return data
+
     if isinstance(data, dict):
         for key in ("rag_questions", "search_results", "questions"):
             val = data.get(key)
@@ -25,19 +27,23 @@ def _spans_overlap(
     pred: dict[str, Any], truth: dict[str, Any]
 ) -> bool:
     """Return True if two source spans refer to the same file and overlap."""
+
     p_path = str(pred.get("file_path", "")).replace("\\", "/")
     t_path = str(truth.get("file_path", "")).replace("\\", "/")
     if not p_path.endswith(t_path) and not t_path.endswith(p_path):
         return False
+
     p_start = int(pred.get("first_character_index", 0))
     p_end = int(pred.get("last_character_index", 0))
     t_start = int(truth.get("first_character_index", 0))
     t_end = int(truth.get("last_character_index", 0))
+
     return max(p_start, t_start) < min(p_end, t_end)
 
 
 def analyze(pred_path: Path, truth_path: Path, k: int = 5) -> None:
     """Print missed questions with ground-truth vs top-k predicted files."""
+
     pred_data = json.loads(pred_path.read_text(encoding="utf-8"))
     truth_data = json.loads(truth_path.read_text(encoding="utf-8"))
 
@@ -83,6 +89,7 @@ def analyze(pred_path: Path, truth_path: Path, k: int = 5) -> None:
 
 def main() -> None:
     """Run error analysis from CLI arguments."""
+
     pred = Path(
         sys.argv[1]
         if len(sys.argv) > 1
