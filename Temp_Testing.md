@@ -61,35 +61,35 @@ Here is a complete, copy-pasteable test suite covering every command, parameter,
 ==uv run python -m src search --query="print" --k=3
 
 # All bonus flags enabled individually & together
-uv run python -m src search "print" --k=5 --hybrid=True
-uv run python -m src search "oai server" --expand=True
-uv run python -m src search "print" --rerank=True
-uv run python -m src search "print" --k=5 --hybrid=True --expand=True --rerank=True
+==uv run python -m src search "print" --k=5 --hybrid=True
+==uv run python -m src search "oai server" --expand=True
+==uv run python -m src search "print" --rerank=True
+==uv run python -m src search "print" --k=5 --hybrid=True --expand=True --rerank=True
 
 # Hybrid fallback when vector index is missing (expects warning to stderr, falls back to BM25)
 # (Test against an index_dir containing only bm25_index.json without vector_embeddings.npy)
-uv run python -m src search "print" --hybrid=True --index_dir=data/processed
+==uv run python -m src search "print" --hybrid=True --index_dir=data/processed
 
 # Edge cases: empty / blank / stopword-only / punctuation-only queries (expects error)
-uv run python -m src search
-uv run python -m src search ""
-uv run python -m src search "   "
-uv run python -m src search "the and or is"
-uv run python -m src search "??!!@@"
+==uv run python -m src search
+==uv run python -m src search ""
+==uv run python -m src search "   "
+==uv run python -m src search "the and or is"
+==uv run python -m src search "??!!@@"
 
 # Edge cases: invalid k (expects warning, falls back to default_top_k=5)
-uv run python -m src search "print" --k=0
-uv run python -m src search "print" --k=-5
-uv run python -m src search "print" --k=False
-uv run python -m src search "print" --k="five"
+==uv run python -m src search "print" --k=0
+==uv run python -m src search "print" --k=-5
+==uv run python -m src search "print" --k=False
+==uv run python -m src search "print" --k="five"
 
 # Edge cases: invalid boolean flags (expects warning, falls back to config False)
-uv run python -m src search "print" --hybrid="invalid" --expand=99 --rerank="yes"
+==uv run python -m src search "print" --hybrid="invalid" --expand=99 --rerank="yes"
 
 # Edge cases: missing / invalid index_dir (expects error)
-uv run python -m src search "print" --index_dir=data/nonexistent_dir
-uv run python -m src search "print" --index_dir=""
-uv run python -m src search "print" --index_dir=$'data/\x00processed'
+==uv run python -m src search "print" --index_dir=data/nonexistent_dir
+==uv run python -m src search "print" --index_dir=""
+==uv run python -m src search "print" --index_dir=$'data/\x00processed'
 ```
 
 ---
@@ -98,12 +98,12 @@ uv run python -m src search "print" --index_dir=$'data/\x00processed'
 
 ```bash
 # Minimal mandatory run (BM25 only, uses default k=5 from config.json)
-uv run python -m src search_dataset \
+==uv run python -m src search_dataset \
   --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
   --save_directory=data/output/search_results/tmp_test
 
 # Full options run
-uv run python -m src search_dataset \
+==uv run python -m src search_dataset \
   --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public2.json \
   --k=10 \
   --save_directory=data/output/search_results/tmp_test \
@@ -111,26 +111,26 @@ uv run python -m src search_dataset \
   --hybrid=True --expand=True --rerank=True
 
 # Edge cases: missing required args (expects error)
-uv run python -m src search_dataset --save_directory=data/output/search_results/tmp_test
-uv run python -m src search_dataset --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public2.json
+==uv run python -m src search_dataset --save_directory=data/output/search_results/tmp_test
+==uv run python -m src search_dataset --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public2.json
 
 # Edge cases: invalid dataset_path (missing, directory, empty, null byte, malformed JSON) (expects error)
-uv run python -m src search_dataset --dataset_path=missing.json --save_directory=data/output/search_results/tmp_test
-uv run python -m src search_dataset --dataset_path=data/datasets --save_directory=data/output/search_results/tmp_test
-uv run python -m src search_dataset --dataset_path="" --save_directory=data/output/search_results/tmp_test
-uv run python -m src search_dataset --dataset_path=$'bad\x00.json' --save_directory=data/output/search_results/tmp_test
-uv run python -m src search_dataset --dataset_path=config.json --save_directory=data/output/search_results/tmp_test
+==uv run python -m src search_dataset --dataset_path=missing.json --save_directory=data/output/search_results/tmp_test
+==uv run python -m src search_dataset --dataset_path=data/datasets --save_directory=data/output/search_results/tmp_test
+==uv run python -m src search_dataset --dataset_path="" --save_directory=data/output/search_results/tmp_test
+==uv run python -m src search_dataset --dataset_path=$'bad\x00.json' --save_directory=data/output/search_results/tmp_test
+==uv run python -m src search_dataset --dataset_path=config.json --save_directory=data/output/search_results/tmp_test
 
 # Edge cases: save_directory is an existing file or contains null byte (expects error)
-uv run python -m src search_dataset \
+==uv run python -m src search_dataset \
   --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public2.json \
   --save_directory=config.json
-uv run python -m src search_dataset \
+==uv run python -m src search_dataset \
   --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public2.json \
   --save_directory=$'data/\x00out'
 
 # Edge cases: invalid k / boolean flags (expects warning, falls back to config)
-uv run python -m src search_dataset \
+==uv run python -m src search_dataset \
   --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public2.json \
   --save_directory=data/output/search_results/tmp_test \
   --k=-1 --hybrid="bad" --expand=0 --rerank="no"
