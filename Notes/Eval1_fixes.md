@@ -143,3 +143,74 @@ Implemented the cold-start, retrieval throughput, and Docs Recall@5 fixes while 
 ### Verification Note
 `run_command` could not execute in this environment because its configured working directory (`/home/denis/PROJECTS/ML04/RAG/Code_`) does not exist (the project is at `/home/denis/PROJECTS/ML04/RAG/student`). Please run `make lint` and re-run indexing + evaluation in `/home/denis/PROJECTS/ML04/RAG/student` to verify `flake8`, `mypy`, retrieval throughput, and Docs Recall@5.
 
+
+
+Analyzed query_expansion.py:L1-72
+
+**Yes — your hypothesis is right.** Code chunks (`.py` files in `vllm/` and `examples/`, plus `.buildkite/` scripts) are taking up the `top_k` slots and pushing the ground-truth docs into ranks 6–10 (which is why Recall@10 was `0.850` while Recall@5 was `0.790` in [Eval1_notes.md](file:///home/denis/PROJECTS/ML04/RAG/student/Notes/Eval1_notes.md#L86-L87)).
+
+### 1. Why `expand=true` Worsened Docs Recall
+In [query_expansion.py](file:///home/denis/PROJECTS/ML04/RAG/student/src/retrieval/query_expansion.py#L13-L33), `QueryExpander` appends broad technical terms like `"api"`, `"server"`, `"cuda"`, `"device"`, `"key"`, `"value"`, `"image"`. In `search_bm25`:
+- Those generic terms match **Python code files** heavily (`api_server.py`, CUDA/device code, etc.), pushing `.py` chunks higher.
+- Adding extra tokens also lowers the query-term `coverage` ratio (`len(matched_terms) / num_unique_q`) for concise doc chunks that don't contain the expanded synonyms.
+
+### 2. Critical Bug Found: Why the Docs Boost Didn't Trigger
+In [search.py](file:///home/denis/PROJECTS/ML04/RAG/student/src/retrieval/search.py#L57-L70), `_has_code_identifier(query)` checks:
+```python
+if any(c.isupper() for c in cleaned[1:]) and any(c.islower() for c in cleaned):
+    return True
+```
+Because **`"vLLM"`** starts with lowercase `v` followed by uppercase `LLM` (and similarly `"HuggingFace"`, `"Qwen2.5-Omni"`), `_has_code_identifier()` returns **`True` for almost every single docs question**. That sets `is_nl_query = False` and completely disables the `docs/` boost (`1.18x`) and `.buildkite/`/`examples/` penalties!
+
+### 3. Recommended Strategy to Raise Docs Recall@5 Above 80%
+
+Since Code Recall@5 is already **~81%** (threshold is **50%**) while Docs Recall@5 is **~79%** (threshold is **80%**), you have plenty of headroom on code and should shift ranking toward docs on natural-language questions:
+
+1. **Fix `_has_code_identifier()` in [search.py](file:///home/denis/PROJECTS/ML04/RAG/student/src/retrieval/search.py#L57-L70):**
+   - Treat a query as a code query only on genuine code syntax: `snake_case` (`_` between word chars), `file.py`/module paths (`/` or `.py`), `()`/`::`, or `camelCase` excluding known brand/proper-noun tokens (`vllm`, `huggingface`, `openai`, `pytorch`, `rocm`, `fp8`, hyphenated model names).
+
+2. **Strengthen NL-query `docs/` weighting (or reserve `top_k` slots):**
+   - A `1.18x` boost on `docs/` is often overcome by 2–3× higher raw BM25 term frequency in `.py` files. On NL queries (`is_nl_query=True`), increase the `docs/` / `.md` boost (e.g., `1.40x–1.50x`) and mildly attenuate implementation `.py` files (e.g., `0.80x` for `vllm/` `.py` when no code identifier is present).
+   - **Even stronger guarantee:** For NL queries, ensure **source-type balance** in `top_k` (e.g., when returning `top_k=5`, guarantee that if `docs/`/`.md` chunks appear in the top-20 pool, at least 2–3 of the top-5 slots go to docs rather than letting 5 `.py` chunks fill the entire window). Code-identifier queries still get pure unrestricted ranking, keeping Code Recall@5 well above 50%.
+
+3. **Increase `bm25_b` in [config.json](file:///home/denis/PROJECTS/ML04/RAG/student/config.json#L33):**
+   - `bm25_b` is currently `0.45`. Raising it to `0.65–0.75` increases length normalization, helping short doc pages (`docs/cli/serve.md`, `chat.md`, `run-batch.md`, `latency.md`, `tpu.md`) compete against long 2000-character `.py` and `README.md` chunks.
+
+4. **Keep `expand=false` in mandatory mode.**
+
+If you'd like, I can implement these adjustments in `search.py` and `config.json`.
+
+
+
+
+
+Analyzed search.py:L50-245
+Analyzed config.json:L25-45
+Edited search.py
+Edited search.py
+Edited search.py
+Edited config.json
+
+### What "NL" Means in "NL Query"
+**NL** stands for **Natural Language**.
+- An **NL query** is a plain-English, conceptual, or "how-to" question (e.g., *"What modalities does the Qwen2.5-Omni model support in vLLM?"*), which typically targets documentation (`docs/`, `.md`, `.rst`).
+- By contrast, a **code-identifier query** contains programming syntax such as `snake_case` (`max_model_len`), `camelCase` (`SamplingParams`), `.py` filenames, or `::` symbols, which typically targets source code.
+
+---
+
+### Changes Implemented (`# FIX2:`)
+
+1. **Fixed `_has_code_identifier()` in [search.py](file:///home/denis/PROJECTS/ML04/RAG/student/src/retrieval/search.py#L58-L96)**
+   - Added `_NON_CODE_PROPER_NOUNS` (`vllm`, `huggingface`, `openai`, `pytorch`, `cmake`, etc.) and ignored hyphenated model names (like `Qwen2.5-Omni`) and possessive `'s` suffixes so documentation questions mentioning `"vLLM"` or `"HuggingFace"` are properly classified as NL queries (`is_nl_query = True`).
+
+2. **Stronger NL-Query Docs vs. Code Weighting in [search.py](file:///home/denis/PROJECTS/ML04/RAG/student/src/retrieval/search.py#L197-L214)**
+   - For NL queries, increased the `docs/` / `.md` / `.rst` boost to `1.40x`, penalized `examples/` (`0.75x`) and `.buildkite/` (`0.65x`), and mildly attenuated `vllm/` `.py` implementation files (`0.85x`). Code-identifier queries are unaffected.
+
+3. **Guaranteed Doc Slots in `top_k` for NL Queries in [search.py](file:///home/denis/PROJECTS/ML04/RAG/student/src/retrieval/search.py#L275-L315)**
+   - For NL queries (`top_k >= 3`), ensures up to 2 `docs/` / `.md` / `.rst` chunks from the top candidate pool are included in `top_k` (replacing the lowest-ranked non-doc hits if code chunks would otherwise fill all `top_k` slots).
+
+4. **Increased BM25 Length Normalization in [config.json](file:///home/denis/PROJECTS/ML04/RAG/student/config.json#L33-L34)**
+   - Raised `bm25_b` from `0.45` to `0.65` so short Markdown pages (`docs/cli/serve.md`, `chat.md`, `tpu.md`, etc.) are not drowned out by long 2000-character code and `README.md` chunks.
+
+Please run `make lint` and re-run `index` + evaluation in `/home/denis/PROJECTS/ML04/RAG/student` (recall that `run_command` in this environment points to the non-existent `Code_` folder).
+

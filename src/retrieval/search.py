@@ -55,20 +55,48 @@ def _get_path_tokens(
     return result
 
 
-def _has_code_identifier(query: str) -> bool:
-    """Return True if query contains snake_case or camelCase identifiers."""
+# FIX2: Brand/model proper nouns that should not trigger code-query mode.
+_NON_CODE_PROPER_NOUNS: frozenset[str] = frozenset(
+    {
+        "vllm", "huggingface", "openai", "pytorch", "tensorflow",
+        "fastapi", "pydantic", "github", "buildkite", "cmake",
+        "cmakelists", "rocm", "cuda", "triton", "flashinfer",
+        "deepspeed", "megatron", "qwen", "llama", "mistral",
+        "gemma", "deepseek", "bitblas", "marlin",
+    }
+)
 
+
+def _has_code_identifier(query: str) -> bool:
+    """Return True if query contains genuine code-style identifiers."""
+
+    # FIX2: Ignore brand/model names like 'vLLM', 'HuggingFace', and
+    # hyphenated model names like 'Qwen2.5-Omni' so NL docs queries
+    # still receive natural-language docs boosting.
     for word in query.split():
-        cleaned = word.strip(".,?!:;()[]{}\"'`")
+        cleaned = word.strip(".,?!:;()[]{}\"'`").removesuffix("'s")
         if not cleaned:
             continue
-        if "_" in cleaned:
+        if "_" in cleaned or "::" in cleaned or cleaned.endswith(".py"):
             return True
-        if any(c.isupper() for c in cleaned[1:]) and any(
-            c.islower() for c in cleaned
+        if (
+            "-" not in cleaned
+            and cleaned.lower() not in _NON_CODE_PROPER_NOUNS
+            and any(c.isupper() for c in cleaned[1:])
+            and any(c.islower() for c in cleaned)
         ):
             return True
     return False
+
+
+def _is_doc_path(file_path: str) -> bool:
+    """Return True if file_path points to documentation or Markdown/RST."""
+
+    return (
+        "/docs/" in file_path
+        or file_path.startswith("docs/")
+        or file_path.endswith((".md", ".rst"))
+    )
 
 
 def search_bm25(
@@ -166,8 +194,8 @@ def search_bm25(
         ):
             scores[chunk_id] *= 0.65
 
-        # FIX: Penalize CI/buildkite scripts and examples on NL queries,
-        # and give docs/Markdown files a mild prior boost.
+        # FIX2: Stronger NL-query docs/code weighting so docs are not
+        # drowned out by high-TF Python implementation files.
         if is_nl_query:
             if "/.buildkite/" in file_path or file_path.startswith(
                 ".buildkite/"
@@ -176,13 +204,13 @@ def search_bm25(
             elif not wants_examples and (
                 "/examples/" in file_path or file_path.startswith("examples/")
             ):
-                scores[chunk_id] *= 0.80
-            elif (
-                "/docs/" in file_path
-                or file_path.startswith("docs/")
-                or file_path.endswith((".md", ".rst"))
+                scores[chunk_id] *= 0.75
+            elif _is_doc_path(file_path):
+                scores[chunk_id] *= 1.40
+            elif file_path.endswith(".py") and (
+                "/vllm/" in file_path or file_path.startswith("vllm/")
             ):
-                scores[chunk_id] *= 1.18
+                scores[chunk_id] *= 0.85
 
         # FIX: Use cached stem and directory-path tokens per file_path.
         stem_tokens, dir_tokens = _get_path_tokens(file_path)
@@ -244,7 +272,52 @@ def search_bm25(
         diversified.append((chunk_id, adj))
 
     diversified.sort(key=lambda x: x[1], reverse=True)
-    return diversified[:top_k]
+    top_hits = diversified[:top_k]
+
+    # FIX2: For NL queries, guarantee up to 2 doc slots in top_k when doc
+    # candidates exist in the top pool so code doesn't fill all top_k spots.
+    if is_nl_query and top_k >= 3:
+        in_top = {cid for cid, _ in top_hits}
+        doc_count = sum(
+            1
+            for cid, _ in top_hits
+            if _is_doc_path(
+                str(index.chunk_metadata.get(cid, {}).get("file_path", ""))
+            )
+        )
+        if doc_count < 2:
+            extra_docs = [
+                (cid, sc)
+                for cid, sc in diversified[top_k:]
+                if cid not in in_top
+                and _is_doc_path(
+                    str(
+                        index.chunk_metadata.get(cid, {}).get(
+                            "file_path", ""
+                        )
+                    )
+                )
+            ]
+            needed = min(2 - doc_count, len(extra_docs))
+            if needed > 0:
+                non_doc_indices = [
+                    idx
+                    for idx, (cid, _) in enumerate(top_hits)
+                    if not _is_doc_path(
+                        str(
+                            index.chunk_metadata.get(cid, {}).get(
+                                "file_path", ""
+                            )
+                        )
+                    )
+                ]
+                for idx, doc_hit in zip(
+                    reversed(non_doc_indices), extra_docs[:needed]
+                ):
+                    top_hits[idx] = doc_hit
+                top_hits.sort(key=lambda x: x[1], reverse=True)
+
+    return top_hits
 
 
 def main() -> None:
