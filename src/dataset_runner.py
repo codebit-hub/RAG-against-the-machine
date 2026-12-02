@@ -5,7 +5,7 @@ Reads and writes JSON payloads validated against src/models.py.
 
 import json
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from pydantic import ValidationError
 from tqdm import tqdm
@@ -21,12 +21,13 @@ from src.models import (
 from src.config import ConfigManager
 from src.indexing.tokenizer import tokenize
 from src.indexing.idf import BM25Index
-from src.indexing.vector_index import SemanticEmbedder, VectorIndex
-from src.retrieval.hybrid import search_hybrid
 from src.retrieval.search import search_bm25
 from src.generation.prompts import build_context_string
-from src.retrieval.query_expansion import QueryExpander
-from src.retrieval.reranker import CrossEncoderReranker
+
+# FIX: Defer torch/transformers-backed imports to TYPE_CHECKING so
+# search_dataset in mandatory BM25-only mode avoids ML cold-start overhead.
+if TYPE_CHECKING:
+    from src.indexing.vector_index import SemanticEmbedder, VectorIndex
 
 
 def _read_json(path: Path, label: str, err_cls: type[Exception]) -> Any:
@@ -113,8 +114,8 @@ def run_search_dataset(
     save_directory: Path,
     top_k: int,
     err_cls: type[Exception],
-    vector_index: VectorIndex | None = None,
-    embedder: SemanticEmbedder | None = None,
+    vector_index: "VectorIndex | None" = None,
+    embedder: "SemanticEmbedder | None" = None,
     expand_query: bool = False,
     rerank: bool = False,
 ) -> Path:
@@ -142,8 +143,22 @@ def run_search_dataset(
     lexical_weight = float(cfg.get("lexical_weight"))
     semantic_weight = round(1.0 - lexical_weight, 4)
     hybrid_method = str(cfg.get("hybrid_method"))
-    expander = QueryExpander() if expand_query else None
-    reranker = CrossEncoderReranker() if rerank else None
+    # FIX: Lazy-import optional query expansion, reranker, and hybrid search.
+    expander: Any = None
+    if expand_query:
+        from src.retrieval.query_expansion import QueryExpander
+
+        expander = QueryExpander()
+    reranker: Any = None
+    if rerank:
+        from src.retrieval.reranker import CrossEncoderReranker
+
+        reranker = CrossEncoderReranker()
+    hybrid_fn: Any = None
+    if vector_index is not None and embedder is not None:
+        from src.retrieval.hybrid import search_hybrid
+
+        hybrid_fn = search_hybrid
     fetch_k = max(top_k, 25) if reranker is not None else top_k
 
     # Performs search
@@ -159,8 +174,8 @@ def run_search_dataset(
                 if expander is not None
                 else query_text
             )
-            if vector_index is not None and embedder is not None:
-                hits = search_hybrid(
+            if hybrid_fn is not None:
+                hits = hybrid_fn(
                     search_query,
                     index,
                     vector_index,

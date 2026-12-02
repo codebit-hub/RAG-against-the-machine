@@ -31,23 +31,27 @@ def normalize_for_search(s: str) -> str:
     return s.casefold()
 
 
+# FIX: Precompute stopwords once at module import instead of per call.
+_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "a", "about", "all", "also", "an", "and", "any", "are", "as",
+        "at", "be", "been", "being", "but", "by", "can", "could", "did",
+        "do", "does", "each", "for", "from", "had", "has", "have",
+        "here", "how", "if", "in", "into", "is", "it", "its", "just",
+        "may", "might", "more", "most", "must", "no", "not", "of", "on",
+        "only", "or", "other", "our", "own", "same", "should", "so",
+        "some", "such", "than", "that", "the", "their", "then", "there",
+        "these", "they", "this", "those", "to", "too", "very", "was",
+        "we", "were", "what", "when", "where", "which", "who", "why",
+        "will", "with", "would", "you", "your",
+    }
+)
+
+
 def _get_stopwords() -> frozenset[str]:
     """Return common English filler words to filter from search terms."""
 
-    return frozenset(
-        {
-            "a", "about", "all", "also", "an", "and", "any", "are", "as",
-            "at", "be", "been", "being", "but", "by", "can", "could", "did",
-            "do", "does", "each", "for", "from", "had", "has", "have",
-            "here", "how", "if", "in", "into", "is", "it", "its", "just",
-            "may", "might", "more", "most", "must", "no", "not", "of", "on",
-            "only", "or", "other", "our", "own", "same", "should", "so",
-            "some", "such", "than", "that", "the", "their", "then", "there",
-            "these", "they", "this", "those", "to", "too", "very", "was",
-            "we", "were", "what", "when", "where", "which", "who", "why",
-            "will", "with", "would", "you", "your",
-        }
-    )
+    return _STOPWORDS
 
 
 def _collapse_double_consonant(stem: str) -> str:
@@ -69,6 +73,13 @@ def _light_stem(word: str) -> str:
 
     if len(word) < 5 or not word.isalpha():
         return word
+    # FIX: Strip plural -s before -ing/-ed so 'embeddings' matches 'embed'.
+    if (
+        len(word) >= 6
+        and word.endswith("s")
+        and not word.endswith(("ss", "us", "is", "es"))
+    ):
+        word = word[:-1]
     if word.endswith("ies") and len(word) > 5:
         return f"{word[:-3]}y"
     if word.endswith("ing") and len(word) > 6:
@@ -92,7 +103,7 @@ def tokenize(text: str) -> list[str]:
     # Round 1: Normalize, light_stem words as blocks
     # Replaces not \w or ' with space, splits up
     blocks: list[str] = re.sub(r"[^\w']", " ", text).split()
-    stopwords: frozenset[str] = _get_stopwords()
+    stopwords: frozenset[str] = _STOPWORDS
     tokens: list[str] = []
 
     for block in blocks:

@@ -28,6 +28,48 @@ from src.indexing.tokenizer import tokenize
 from src.indexing.idf import BM25Index, IndexCorruptionError
 from src.indexing.indexer import build_index
 
+# FIX: Cache tokenized filename stem and directory tokens per file_path
+# to avoid re-running regex/unicode tokenization inside the per-hit loop.
+_PATH_TOKEN_CACHE: dict[str, tuple[frozenset[str], frozenset[str]]] = {}
+
+
+def _get_path_tokens(
+    file_path: str,
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Return cached (stem_tokens, dir_tokens) for a corpus file_path."""
+
+    cached = _PATH_TOKEN_CACHE.get(file_path)
+    if cached is not None:
+        return cached
+
+    p = Path(file_path)
+    stem_tokens = frozenset(tokenize(p.stem))
+    dir_parts = [
+        part
+        for part in p.parent.parts
+        if part not in {".", "data", "raw"} and not part.startswith("vllm-")
+    ]
+    dir_tokens = frozenset(tokenize(" ".join(dir_parts)))
+    result = (stem_tokens, dir_tokens)
+    _PATH_TOKEN_CACHE[file_path] = result
+    return result
+
+
+def _has_code_identifier(query: str) -> bool:
+    """Return True if query contains snake_case or camelCase identifiers."""
+
+    for word in query.split():
+        cleaned = word.strip(".,?!:;()[]{}\"'`")
+        if not cleaned:
+            continue
+        if "_" in cleaned:
+            return True
+        if any(c.isupper() for c in cleaned[1:]) and any(
+            c.islower() for c in cleaned
+        ):
+            return True
+    return False
+
 
 def search_bm25(
         query: str,
@@ -87,8 +129,12 @@ def search_bm25(
     query_token_set = set(query_tokens)
     num_unique_q = max(len(query_token_set), 1)
 
-    # Detects whether the user explicitly searched for test(s).
+    # Detects whether the user explicitly searched for test(s) or examples.
     wants_tests = "test" in query_token_set or "tests" in query_token_set
+    wants_examples = (
+        "example" in query_token_set or "examples" in query_token_set
+    )
+    is_nl_query = not _has_code_identifier(query)
 
     # Finds highest IDF among query terms filename-stem weighting.
     # 1e-6 prevents division by zero.
@@ -120,10 +166,26 @@ def search_bm25(
         ):
             scores[chunk_id] *= 0.65
 
-        # Extracts filename-stem tokens and finds
-        # which query terms appear in the filename.
-        # .stem removes ext, but keeps the path + file_name
-        stem_tokens = set(tokenize(Path(file_path).stem))
+        # FIX: Penalize CI/buildkite scripts and examples on NL queries,
+        # and give docs/Markdown files a mild prior boost.
+        if is_nl_query:
+            if "/.buildkite/" in file_path or file_path.startswith(
+                ".buildkite/"
+            ):
+                scores[chunk_id] *= 0.65
+            elif not wants_examples and (
+                "/examples/" in file_path or file_path.startswith("examples/")
+            ):
+                scores[chunk_id] *= 0.80
+            elif (
+                "/docs/" in file_path
+                or file_path.startswith("docs/")
+                or file_path.endswith((".md", ".rst"))
+            ):
+                scores[chunk_id] *= 1.18
+
+        # FIX: Use cached stem and directory-path tokens per file_path.
+        stem_tokens, dir_tokens = _get_path_tokens(file_path)
 
         # & - intersection operator returns match in both sets
         matched_stem = query_token_set & stem_tokens
@@ -148,10 +210,41 @@ def search_bm25(
             )
             scores[chunk_id] *= 1.0 + boost
 
+        # FIX: Boost directory-path matches (e.g. docs/cli/bench, tpu).
+        matched_dir = query_token_set & dir_tokens
+        if matched_dir and dir_tokens:
+            dir_precision = len(matched_dir) / len(dir_tokens)
+            dir_idf = sum(
+                index.idf.get(t, 0.0) / safe_max_idf
+                for t in matched_dir
+            )
+            dir_boost = 0.12 * min(dir_idf, 2.0) * dir_precision
+            scores[chunk_id] *= 1.0 + dir_boost
+
     # Sort descending by score
     ranked_results = sorted(scores.items(), key=lambda x: x[1], reverse=True)
 
-    return ranked_results[:top_k]
+    # FIX: Apply gentle per-file diversity decay in top candidate pool
+    # so one file does not occupy 4+ of the top-k slots.
+    pool_size = max(top_k * 4, 30)
+    pool = ranked_results[:pool_size]
+    file_counts: dict[str, int] = {}
+    diversified: list[tuple[str, float]] = []
+    for chunk_id, sc in pool:
+        meta = index.chunk_metadata.get(chunk_id, {})
+        fpath = str(meta.get("file_path", ""))
+        cnt = file_counts.get(fpath, 0)
+        file_counts[fpath] = cnt + 1
+        if cnt == 0:
+            adj = sc
+        elif cnt == 1:
+            adj = sc * 0.90
+        else:
+            adj = sc * 0.78
+        diversified.append((chunk_id, adj))
+
+    diversified.sort(key=lambda x: x[1], reverse=True)
+    return diversified[:top_k]
 
 
 def main() -> None:

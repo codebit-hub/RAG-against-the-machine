@@ -21,12 +21,8 @@ from src.indexing.traversal import (
 )
 from src.indexing.chunking import chunk_text
 from src.indexing.idf import BM25Index, IndexCorruptionError
-
-from src.indexing.vector_index import (
-    SemanticEmbedder,
-    VectorIndex,
-    VectorIndexError,
-)
+# FIX: Lazy-import vector_index inside _update_vector_index to avoid
+# importing torch/transformers during mandatory BM25-only indexing.
 
 
 def check_writable(output_dir: Path, err_cls: type[Exception]) -> None:
@@ -158,6 +154,13 @@ def _update_vector_index(
     embed_model_name: str,
 ) -> None:
     """Bonus1: Build or incrementally update the semantic vector index."""
+
+    # FIX: Deferred import of torch/transformers-backed vector_index.
+    from src.indexing.vector_index import (
+        SemanticEmbedder,
+        VectorIndex,
+        VectorIndexError,
+    )
 
     embedder = SemanticEmbedder(model_name=embed_model_name)
     v_index: VectorIndex
@@ -310,6 +313,17 @@ def build_index(
     try:
         index.save(index_file)
         save_index_state(state_file, current_state)
+        # FIX: Pre-warm signature-validated pickle cache during index so
+        # subsequent cold-start searches skip JSON parsing & validation.
+        from src.retrieval.cache import IndexCache
+
+        sig = IndexCache.file_signature(index_file)
+        IndexCache._save_disk_cache(
+            output_dir / "bm25_index.pkl",
+            output_dir / "bm25_index.sig",
+            index,
+            sig,
+        )
     except OSError as err:
         raise err_cls(f"Failed to save index to '{index_file}': "
                       f"{err}.") from None

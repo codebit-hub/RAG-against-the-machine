@@ -218,11 +218,12 @@ def _get_md_sections(text: str, max_size: int) -> list[tuple[int, int]]:
         if sec_end <= sec_start:
             continue
 
-        # Merge tiny leading sections (e.g. bare titles) into the next
+        # Merge tiny leading sections (e.g. bare titles) into the next.
+        # FIX: Merge < 200-char heading/anchor sections even when the next
+        # section exceeds max_size; chunk_markdown sub-splits oversized ones.
         if (
             sections
             and (sections[-1][1] - sections[-1][0]) < 200
-            and (sec_end - sections[-1][0]) <= max_size
         ):
             sections[-1] = (sections[-1][0], sec_end)
         else:
@@ -308,7 +309,8 @@ def chunk_text(
 
     if ext == ".py":
         boundaries = chunk_python(text, max_size, overlap, config=cfg)
-    elif ext == ".md":
+    # FIX: Route .rst documentation files through section-aware chunker.
+    elif ext in {".md", ".rst"}:
         boundaries = chunk_markdown(text, max_size, overlap, config=cfg)
     else:
         boundaries = chunk_fallback(text, max_size, overlap, config=cfg)

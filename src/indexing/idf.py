@@ -177,9 +177,10 @@ class BM25Index:
         }
 
         # Atomic Write Fix: Dump to a temporary file first, then overwrite
+        # FIX: Use compact JSON without indent=4 to cut index size & load time.
         temp_path = path.with_suffix(".tmp")
         with open(temp_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=4)
+            json.dump(data, f, separators=(",", ":"))
         temp_path.replace(path)
 
     @classmethod
