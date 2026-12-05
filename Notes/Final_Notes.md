@@ -92,8 +92,8 @@ Total number of questions with student sources: 99
 
 * **Corpus Traversal & Chunking:** `< 2s` for `2,621` files.
 * **Indexing with Semantic Embeddings:**
-- Tokenizing: `< 1m 05s` for `2,621` files and `16,817` chunks (`--semantic=True`).
-- Embedding: `17m 22s` for `526` batches
+- Tokenizing: `< 1m 05s` for `2,621` files and `16817` tokens (`--semantic=True`).
+- Embedding: `17m 22s` for `526` tensors
 * **Batch Search Latency:** `< 2s` for `100` questions (`--hybrid=True`).
 
 * **Batch Search:**
@@ -149,7 +149,7 @@ Qwen/Qwen3-0.6B emits a <think>...</think> reasoning block by default before wri
 
 - In Run 2 (--verbose=False), sampling happened to produce a shorter <think> block that closed before 256 tokens, so the regex stripped it—leaving only the first few tokens of the actual answer (To configure the OpenAI server for vLLM, use) before hitting the 256-token cap.
 
-- Even though `--k 10` retrieved 10 chunks, `config.json` previously set `"max_context_chars": 3000` (raised to `4000` in Round 2).
+- Even though --k 10 retrieved 10 chunks, config.json sets "max_context_chars": 3000.
 In build_context_from_sources, chunks are added sequentially until current_char_count + len(block) > max_context_chars, then the loop breaks.
 Chunk [1] (0-1952, ~2,000 chars with header) + Chunk [2] (8079-9262, ~1,184 chars) exceeded 3000 chars, so chunks [2]–[10] were dropped. Thus the input prompt was small (~2,000 chars), confirming there was no input context-window overflow.
 
@@ -214,134 +214,359 @@ It is not written to bm25_index.json (so IndexSchema and JSON serialization are 
 
 ## Final Implementation
 
-### Package Entry Points & Core Configuration
+### Traversal
+Recursively traverses corpus directory, enabling:
+* Scanning recurrisvely corpus directory, processing only allowed extensions.
+    - Each file path found validated, resolved and MD5 hashed.
+    - Current index state dict {resolved path: file hash} is built for each file path.
+    - If hash of the file in stored state index does not equal to current file hash, this file gets listed in changed files list.
+    - Loops over previous index state checking for paths that are not in the current index state and lists mismatches in the deleted list.
+    - Returns built lists: all_files, changed files, deleted files, current state index.
 
-#### `src/__init__.py`, `src/__main__.py`, `src/rag/__init__.py`
-* Package exports and CLI entry points (`python -m src` via `src/__main__.py` and `rag` script via `src/rag/__init__.py`) invoking `src.main:main`.
+* Saving index state file atomically to the designed index directory.
+    - Makes/Checks that parent directory for the index directory exists.
+    - Dumps index state dictionary in JSON format into index directory to a temporary file and then renames it.
 
-#### `src/config.py` & `config.json`
-* Central configuration loader (`ConfigManager`) with comment-stripping JSON parsing (`#` and `//`) and safe type-checked fallbacks for missing or invalid values.
-* Key active defaults in `config.json`:
-  - `default_max_chunk_size`: `2000`, `chunk_overlap`: `200`
-  - `default_top_k`: `5`, `bm25_k1`: `1.5`, `bm25_b`: `0.65`
-  - `semantic`: `false`, `hybrid`: `false`, `expand`: `false`, `rerank`: `false`, `hybrid_method`: `"blend"`, `lexical_weight`: `0.75`
-  - `default_model`: `"local"`, `model_id`: `"Qwen/Qwen3-0.6B"`, `embed_model_name`: `"sentence-transformers/all-MiniLM-L6-v2"`
-  - `max_context_chars`: `4000`, `max_new_tokens`: `1024`, `temperature`: `0.1`
+* Loading index state file for incremental actualization.
+    - Checks the index state directory exits.
+    - Loads JSON file with previous index dictionary.
+    - Returns previous index state as key: value dictionary.
 
-#### `src/models.py`
-* Pydantic v2 data models enforcing schema validation across the pipeline:
-  - Dataset & evaluation schemas: `RagDataset`, `RagQuestion`, `MinimalSource`, `MinimalSearchResults`, `StudentSearchResults`, `AnswerResult`, `StudentSearchResultsAndAnswer`.
-  - Index persistence schema: `IndexSchema` (`config`, `doc_lengths`, `inverted_index`, `chunk_metadata`).
+* Returns (path, str): all_files, changed files, deleted files, index state {str, str}
 
----
 
-### Indexing (`src/indexing/`)
 
-#### `src/indexing/traversal.py`
-* Recursively scans the corpus directory, filtering to `allowed_extensions`.
-* Computes MD5 hashes for each resolved file path to build the current state dictionary `{resolved_path: md5_hash}`.
-* Compares against the previous `index_state.json` to return `(all_files, changed_files, deleted_files, current_state)`.
-* Atomically writes and loads `index_state.json` via temporary file replacement.
+### Chunking
+Syntax-aware chunking for corpus files.
+* Validate max chunk size and overlap values.
+* Runs designated chunking for `.py`, `.md, .rst`, and other editable files.
 
-#### `src/indexing/chunking.py`
-* Syntax-aware chunking returning `(start_char, end_char, chunk_text)` spans bounded by `max_chunk_size` and `chunk_overlap`:
-  - `chunk_markdown()`: Splits `.md` / `.rst` files on fence-safe `#` / `##` / `###` heading boundaries and merges tiny leading heading-only sections (`< 200` chars) into the following chunk.
-  - `chunk_python()`: Splits `.py` files on `class` / `def` / `async def` boundaries.
-  - `chunk_fallback()`: Paragraph/line-boundary chunking for all other allowed extensions.
+    - chunk_markdown():
+        - splits text by sections firsts
+        - splits sections further based on headings regex pattern.
+        - builds chunks based on max size and overlap.
 
-#### `src/indexing/tokenizer.py`
-* Code-aware, multilingual `tokenize()` pipeline:
-  - Performs `NFKD` Unicode normalization and strips diacritics.
-  - Preserves verbatim identifiers (`snake_case`, `camelCase`) alongside split sub-tokens (`JSONParser` → `jsonparser`, `json`, `parser`; `myVariableName` → `myvariablename`, `my`, `variable`, `name`; `version2Parser` → `version2`, `parser`).
-  - Joins hyphenated alphanumeric tokens (e.g., `GPT-2` → `gpt2`).
-  - Applies `_light_stem()` (plural `-s` stripping, `-ing`/`-ed` stripping, trailing double-consonant collapsing) and filters module-level English stopwords.
+    - chunk_python():
+        - sets regex pattern.
+        - performs chunk splits based on regex pattern.
+        - builds chunks based on max size and overlap.
 
-#### `src/indexing/idf.py`
-* `BM25Index` storing `doc_lengths`, `inverted_index`, `chunk_metadata`, `idf`, `avgdl`, and a per-instance `path_token_cache` (not serialized).
-* Supports incremental `add_chunk()` and `remove_file()` updates plus `finalize()` to recompute `avgdl` and BM25 IDF values (`log((N - df + 0.5) / (df + 0.5) + 1.0)`).
-* Serializes compact `bm25_index.json` (`save()`) and validates on `load()` via `IndexSchema` with `IndexCorruptionError` guards.
+    - chunk_fallback():
+        - sets regex pattern.
+        - performs chunk splits based on regex pattern.
+        - builds chunks on max size and overlap.
 
-#### `src/indexing/indexer.py`
-* `build_index()` orchestrates traversal, syntax-aware chunking, context header injection (`File:`, `Section:`, `Symbol:`), tokenization, and incremental BM25/IDF updates with `tqdm` progress bars.
-* Validates `config_sig` (`"{max_chunk_size}:{chunk_overlap}"`) to decide between incremental update and full rebuild.
-* Pre-warms `bm25_index.pkl` + `bm25_index.sig` via `IndexCache` at the end of indexing so cold-start searches skip JSON parsing.
-* Optionally builds or incrementally updates `VectorIndex` when `semantic=True`.
+* Based on chunked data returns list of tuples (start, end, chunk_str)
 
-#### `src/indexing/vector_index.py`
-* `SemanticEmbedder`: CPU/auto-device encoder for `sentence-transformers/all-MiniLM-L6-v2` with batch size `32`, max sequence length `256`, attention-masked `_mean_pool()`, and L2 unit normalization.
-* `VectorIndex`: Dense `float32` embedding matrix (`vector_embeddings.npy`) aligned by `chunk_id` (`vector_metadata.json`), supporting `add_chunks()`, `remove_file()`, `search()` via dot-product cosine similarity, `save()`, and `load()`.
 
----
+### Tokenizing
 
-### Retrieval (`src/retrieval/`)
+Performs code-aware and multilingual tokenizing.
+* Receives chunk's text.
+* Splits text into blocks by removing all non-alphanumeric symbols.
+* Sets stopwords,which get removed from tokenization.
+* Normalizes each block:
+    - uses unicode decoding for depicting non-ascii symbols.
+    -
+* Preserves identifiers myVariableName as are as well as adds them split up in words.
+* Splits acronyms JSONParser -> JSON Parser.
+* Split camelCase & digit->upper: version2Parser -> version2 Parser.
+* Replaces "_" for " ".
+* Normalizes decoding of tokens for search with collapsing double consonants and clearing up the stem.
+* Match boundary: at least 2 ASCII letters followed by hyphen which is followed by digits, e.g. GPT-4 or ABC-123. Both groups joined and normalized.
+* Returns list of valid tokens: ['myvariable', 'my', 'variable'].
 
-#### `src/retrieval/search.py`
-* `search_bm25()`: Computes BM25 scores over `inverted_index` with `k1` and `b` clamping and `safe_avgdl = max(avgdl, 1.0)`.
-* Applies query-coverage multiplier (`1.0 + 0.30 * coverage`), IDF-weighted path/stem/directory-token boosts (cached on `index.path_token_cache`), soft downweighting for `/tests/`, `.buildkite/`, and `examples/`, and natural-language vs. code-identifier intent weighting (`_has_code_identifier()`).
 
-#### `src/retrieval/hybrid.py`
-* `search_hybrid()`: Combines BM25 lexical scores and dense vector similarity using either:
-  - `"blend"` (default): Rerank-first pooling (`pool_k = max(k * 5, 50)`), min-max normalizing both BM25 and cosine scores across the candidate pool to `[0, 1]`, and linearly blending (`0.75 * lexical + 0.25 * semantic`).
-  - `"rrf"`: `reciprocal_rank_fusion()` over independent lexical and semantic top-`pool_k` lists.
 
-#### `src/retrieval/reranker.py`
-* `CrossEncoderReranker`: Lazy-loaded second-stage reranker using `cross-encoder/ms-marco-MiniLM-L-6-v2` to jointly score `(query, chunk)` pairs (disabled by default via `"rerank": false` after empirical CPU latency and code-recall regression benchmarks).
+### IDF Index calculation
+Internal Document Frequency calculation for each tokenized term.
+* Initializes key dictionaries and variables: _config, doc_length, inverted_index, chunk_metadata, idf, avgdl.
+* Calculates total_len as sum of all doc_length values.
+* Calculates num_docs as the length of doc_length dictionary.
+* Calculates avgdl as total_len/ num_docs or at least 1 guarding for division.
+* Calculates document frequency for each term.
+* Calculates Internal Document Frequency for each term.
+* Sets method for adding chunks for processing:
+    - Gathers chunk's metadata: start/end indices and file path.
+    - Tokenizes text of each chunk.
+    - Builds doc_length value for the chunk.
+    - Builds IDF index for each term by stacking up related chunks with term frequency counts.
+* Sets method for removal of all chunks belonging to a removed file_path for incremental updates.
+    - Removes metadata, doc_lengths, postings with chunk's TF and terms for identified removed paths.
+* Sets method for loading of prevous index.
+    @classmethod
+    - Reads from JSON file.
+    - Validates read data against pydantic schema.
+    - Creates new BM25Index instance and assigns to its dicts
+        data from loaded JSON
+    - Returns new BM25Index with loaded and validated data.
 
-#### `src/retrieval/query_expansion.py`
-* `QueryExpander`: Appends non-duplicate domain synonyms/abbreviations (e.g., `oai` → `openai`, `tp` → `tensor parallel`, `kv` → `key value cache`) when `expand=True`.
 
-#### `src/retrieval/cache.py`
-* `IndexCache`: Two-tier BM25 index loader (in-memory + fingerprint-validated `bm25_index.pkl` / `bm25_index.sig`, falling back to `bm25_index.json`).
-* `QueryCache`: Bounded JSON cache (`query_cache.json`) keyed by SHA-256 hash of `(query, k, hybrid, expand, k1, b, index_sig)`.
 
----
+### Indexing
+Builds BM25Index by orchestrating corpus traversal, syntax-aware chunking, tokenization, and incremental BM25/IDF indexing with separate progress bars.
+* Validates index output directory.
+* Validates allowed file extensions.
+* Sets state_file, index_file and config_sig (max_chunk_size: overlap)
+* Loads previous index state.
+* Tranverses corpus files.
+* Validates vector index state.
+* Validates previous index state stamp "2000:200" or rebuilds index.
+* Instantiates an empty BM25Index object.
+* Validates if index needs to be incrimented.
+* Attempts loading of previous index.
+* Updates present index or rebuilds it anew.
+* Once BM25Index is built a new timestamp is set at the bottom of current index state.
+* Built index is saved to the index file.
+* Current state of traversed files is saved to the state file.
+* Imports caching function from cache.py, then generates and saves pre-warm signature-validated pickle cache during index, so subsequent cold-start searches skip JSON parsing & validation and load fast index pickle file instead.
+* Sets optional method to build semantic vector index embeddings and caches it, which supports incremental updates or rebuilding of the index anew.
+* Sets file chunking method, which processes files with progress bar.
+    - Reads text from the file.
+    - Sets file suffix.
+    - Chunks the text.
+    - Formats chunk_id, extracts context header.
+    - Creates enriched chunk string: header + chunk string
+    - Appends enriched chunk to pending_chunks
 
-### Answer Generation (`src/generation/`)
 
-#### `src/generation/prompts.py`
-* `build_context_string()`: Reads raw source spans from disk, skips missing/binary/ghost-edited spans (`ContextBuildError` if all spans are invalid), and enforces `max_context_chars`.
-* `format_rag_prompt()`: Wraps system grounding instructions, retrieved context, and user question into chat messages.
+### Vector Indexing
+Lightweight CPU semantic vector index using all-MiniLM-L6-v2.
+Stores L2-normalized float32 embeddings (.npy) alongside chunk IDs (.json).
 
-#### `src/generation/registry.py`
-* `LLMRegistry`: Lazily instantiates, caches, and cascades across backends (`gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` → `local`) via `generate_with_fallback()`.
+* class SemanticEmbedder - CPU text embedder with mean pooling + L2 normalization.
+    - Initiates model, device, model (AutoModel.from_pretrained)
+    - Sets encode() method:
+        - Generates start indices
+        - Sets tqdm for embedding
+        - Splits text in 32 int batches
+        - Runs model's tokenizer that processes batches: tokenizes/pads/trankates batches to 256 token length.
+        - Returns PyTorch tensors
+        - These PYTorch tensors are processed by CPU model's transformer neural network of pretrained weights.
+        - These tensors or token-level embeddings are converted into one sentence-level vectors by mean pooling.
+            - Sets _mean_pool() method:
+                - Converts mask into [batch size, tokens, embedding dimension].
+                - Converts values to floats.
+                - Sums token embeddings across token dimension.
+                - Counts non-padding tokens.
+                - Divides each text's embedding sun by its number of real tokens. Produces one mean-pooled embedding per text with shape [batch size, embedding dimension].
+        - Each sentence-level embedding vector is normalized to unit length across its feature dimension.
+        - Returns all vectors stacked vertically into one 2d array.
 
-#### `src/generation/generator.py`
-* `LocalGenerator`: Loads `Qwen/Qwen3-0.6B` using `HF_HOME` cache, formats prompts with the tokenizer chat template, strips `<think>...</think>` blocks when `verbose=False`, and guards against unclosed `<think>` truncation at `max_new_tokens`.
+* VectorIndex - Dense vector index aligned by chunk_id with BM25Index.
+    - Initiates model name, chunk_ids list, NDArray embeddings.
+    - Sets add_chunk() method that encodes and appends new chunks to the vector index.
+        - Converts texts into normalized embedding vectors.
+        - If the index is empty, assigns those vectors directly. Else stacks new vectors below the existing embeddings.
+        - Appends the chunk IDs, preserving row-to-ID alignment. chunk_ids and texts must have the same length.
+    - Sets remove_file() method - Removes every chunk belonging to a specified file using the chunk ID prefix.
+        - Sets file prefix to be removed.
+        - Calculates indices of chunks to keep.
+        - Calculates chunks to be removed by subtracting chunks to keep from total chunks number.
+        - If no matching chunks exist, it returns 0 and leaves the index unchanged.
+        - If all chunks are removed, embeddings are reset to an empty array.
+        - Chunk IDs and embedding rows remain aligned.
+    - Sets search() function - Return top-k (chunk_id, cosine_similarity) pairs.
+        - Encodes the query into the same normalized embedding space used for document chunks.
+        - Calculates cosine similarity using matrix multiplication.
+        - Prevents requesting more results than the index contains.
+        - Sorts chunk indices by similarity from highest to lowest and keeps only the top k.
+        - Maps matching embedding rows back to their chunk IDs and returns (chunk_id, similarity_score) pairs.
+    - Sets save() method - Save embeddings (.npy) and metadata (.json) to index_dir.
+        - Saves normalized sentence embeddings and related JSON file to index directory.
+    - Sets load() method - Load embeddings and metadata from index_dir.
+        - Validates loading path and if designated files exist.
+        - Loads JSON and embeddings files.
+        - Returns vector index
 
-#### `src/generation/gemini_generator.py`
-* `GeminiGenerator`: Calls the `google-genai` SDK using `GEMINI_API_KEY` (from environment or `.env`) with retry/backoff on transient `429`/`503` errors and `ThinkingLevel.LOW`.
 
----
+### Retrieval
+#### Search
+BM25 search execution and ranking engine.
 
-### Web API & UI (`src/api/`)
+    Receives query and index.
+    Tokenizes query.
+    K1 saturation, b doc length, avgdl sanitation
+    Scoring for loop for each token:
+        Omit token not in inverted index - no match in corpus.
+        Get IDF score for token from idf[token].
+        For each chunk token is found in, compute token's BM25 contribution:
+            Get chunk length doc_len from doc_length[chunk_id].
+            Compute TF numerator and TF denominator & Length penalty
+            Compute BM25 = term_score = (IDF * TF numerator / TF denominator)
+            If a chunk not seen for this query, initialize it to 0 in scores.
+            Add token's contribution to that chunk's total in scores[chunk_id]
+        Sort scores reversely, in decending order
+        Return best top_k sorted scores ranked_results[:top_k]
+    Edge cases:
+    Corrupted index zero-division due to manual json tempering
+    k1 and b values validation
+    Index loading failers
 
-#### `src/api/server.py`
-* `RAGService` & `create_app()`: FastAPI application factory (zero global state) serving `GET /`, `GET /health`, `GET /models`, `POST /search`, and `POST /answer`.
-* Validates `k >= 1` via Pydantic (`SearchRequest`, `AnswerRequest`) and guards `_run_retrieval()` against `top_k <= 0` before loading indexes.
+#### Hybrid
+Hybrid retrieval combining BM25 lexical search and dense vector search
+via rerank-first hybrid retrieval.
 
-#### `src/api/static/index.html`
-* Single-page responsive web UI with search/answer modes, model/scope/top-k selectors, local query history drawer, and client-side `k <= 0` validation.
 
----
+#### Ryranker
+Cross-encoder reranker for second-stage retrieval refinement.
+Scores (query, chunk) pairs jointly using a lightweight MiniLM model.
 
-### CLI & Batch Execution (`src/main.py`, `src/dataset_runner.py`)
 
-#### `src/main.py`
-* `Fire_CLI`: Exposes `index`, `search`, `search_dataset`, `answer`, `answer_dataset`, and `serve` via Python Fire, wrapped in a top-level `CLIError` / `KeyboardInterrupt` boundary (no raw tracebacks).
-* Lazy-imports `torch`/`transformers`-dependent modules (`vector_index`, `hybrid`, `reranker`, `query_expansion`, `registry`) only when enabled.
-* `_validate_k()` warns on `stderr` and aborts immediately when `k <= 0` before loading indexes, launching retrieval, or loading LLM weights.
+### Answer Generation
 
-#### `src/dataset_runner.py`
-* `run_search_dataset()` and `run_answer_dataset()`: Batch-process `RagDataset` and `StudentSearchResults` JSON files with Pydantic validation, early `top_k <= 0` rejection, and `tqdm` progress tracking.
+#### Prompts
+It fetches the raw text and joins it with the main prompt.
+    def build_context_string()
+        Gets from chunk's metadata, the file name and builds abs path
+        Reads the chunk's source text
+        Builds and returns context_blocks: \\nchunk's file_path and text
+    def format_rag_prompt()
+        Get's user question and system context.
+        Joins hardcoded system instructions with retrieved context.
+        Formats: role: system + sys + context, role: user + question
+Checks:
+    Missing source file in corpus and ignores it from injection into prompt.
+    "Ghost edit": index outdated. The source file was modified: out of range.
+        Fix: skip stripped() and empty source files.
+    "Token Exhaustion: Context Window Overflow": context exceeds
+        LLM's max context range. This prompt will be rejected with error.
+        Fix: impose 12000 char max context range.
+    "Encoding Mutation": corrupted source file, e.g. txt > binary.
+        Fix: Skip unreadable file.
+    "Complete Context Collapse": fully corrupted search return - Ghost Edits.
+        Fix: Use safe fallback string to prevent hallucination.
 
----
+
+max_context_chars limits the input prompt size (how many retrieved characters are sent to the model).
+
+max_new_tokens limits the output generation size (where Qwen3's <think>...</think> reasoning + final answer live).
+
+With default_max_chunk_size: 2000 in config.json, 10 retrieved chunks typically total 12,000–16,000 characters (~3,000–4,000 tokens), and at most ~20,500 characters if every chunk is full-length:
+
+max_context_chars: 12000–16000 (or 20000 if latency is acceptable on your hardware):
+
+20000 guarantees all 10 chunks fit even in the worst case, which is fine for 3 single-question runs if your machine is fast enough.
+
+However, for a small 0.6B model on CPU/low-VRAM, 12000–15000 is usually the sweet spot: it includes the top 7–10 chunks without slowing down prompt prefill or feeding noisy low-ranked tail chunks that cause longer <think> loops.
+
+max_new_tokens: 768–1024:
+
+1024 is a great choice. Unlike max_context_chars, increasing max_new_tokens does not slow down normal responses—generation stops as soon as the model emits its end-of-sequence token, and the extra headroom prevents <think> truncation on harder questions.
+
+#### Registry
+Pluggable LLM backend registry with tiered fallback support.
+Cascades across Gemini API tiers before falling back to the local LLM.
+
+
+#### Generator
+LLM initialization and response generation engine.
+    Retrieves HF_HOME path from os.environ and prints it out for validation.
+    Sets pipeline object API: task type, model, mapping, precision settings.
+        This instantiates pipline and loads chosen LLM model to preset path.
+    Formats a query + context into a prompt.
+    Asks LLM to generate answer.
+    Prints the final answer.
+    Edge cases:
+    "Depleted Token Budget due to Chain-of-Thought Leakage"
+        LLM hallucinated in loops, ran out of tokens, cut off answer.
+        Fix:
+            Increase max_new_token to 512, allowing sufficient reasoning.
+            Remove <think></think> tags by regex
+    "Chatting fillers" e.g. "Based on ....", do ...."
+        Extremely precise instructions.
+
+#### Gemini Generator
+Gemini API LLM backend for grounded RAG answer generation.
+Reads GEMINI_API_KEY from the environment using the google-genai SDK.
+
+
+#### Web API
+Local HTTP API and responsive web UI server for the RAG pipeline.
+Built with FastAPI and Uvicorn using a zero-global-state factory pattern.
+
+##### Static Web
+Index.html
+Local HTTP API and responsive web UI server for the RAG pipeline.
+Built with FastAPI and Uvicorn using a zero-global-state factory pattern.
+
+
+### Configuration Fallback
+`config.py` and `config.json`
+
+Central Configuration module for the RAG pipeline.
+Loads, parses, and validates settings from config.json.
+Enforces safe fallbacks for missing or invalid values.
+    Loads content from config.json.
+    Strips each line, ignores comments and appends line to raw_lines.
+    Joins all loaded lines into a joined str.
+    Sanitizes this joined str and removes duplicates.
+    Checks if joined str is a valid dict and applies values to _config dict.
+    Checks and apply float values where needed.
+    Reinitalizes _config with _defaults
+    Checks ints, floats, str values.
+
+
+### Main
+Master CLI Orchestrator for the RAG Pipeline.
+Enhanced by externalized config.json default parameterization.
+Exposes index, search, search_dataset, answer, and answer_dataset.
+Handles edge cases gracefully without exposing Python tracebacks.
+Handles degenerate inputs and I/O errors gracefully without tracebacks.
+    Python Fire CLI
+        Main initiates Fire_CLI class via Python Fire CLI.
+            Fire_CLI launches ConfigManager() and processes config.json,
+            providing sanitized default input and output paths.
+        _warn() is used for outputing errors and warnings via sys.stderr.
+        _resolve_path() sanitize CLI path args and expands user home dir.
+        _validate_query() rejects None or blank queries before searching.
+        _validate_positive_int() ensures CLI integer args are valid.
+        _load_index_safely() loads BM25 index and catches all bugs.
+        _validate_dir() verifies directory exists without OS path error."
+        index() ingests data/raw/ and builds BM25 index.
+            Validates paths, chunk_size and overlap.
+            Instantiates BM25Index()
+            Loads each corpus file into memory.
+            Uses tqdm for in-progress status display.
+            For each file:
+                It reads its content as text.
+                Chunks that text with syntax-aware chunker.
+                Creates chunk_ids.
+                Adds each chunk to index for generating IDF.
+                Builds IDF index.
+                Saves IDF index as .json to designated processed directory.
+        search() performs retrieval and returns top-k sources
+            for a single query.
+            Validates whether the query is empty.
+            Loads IDF index from saved persistent .json file.
+            Validates the contents of the query for tokanizing.
+            Tokanizes the query and uses it to perform a search.
+            Prints out search results.
+        answer() - answers a single query based on retrieved search results.
+            Validates query.
+            Generates index from saved, persistent IDF index .json.
+            Tokanizes query.
+            Performs search in corpus for context.
+            Builds context strings.
+            Instantiates LocalGenerator() to communicate with LLM.
+            Sends the prompt and context to LLM for asnswering.
+            Outputs the final, concise answer.
+
+#### Dataset_Runner
+Batch dataset execution for BM25 retrieval and LLM answer generation.
+Reads and writes JSON payloads validated against src/models.py.
+
+
+### Models
+Pydantic data models for the entire pipeline
+
 
 ## Architecture
-* **CLI entry point** (`src/main.py`) enables indexing, single/batch searching, single/batch grounded answering, and launching the web server.
-* **Web UI entry point** (`src/api/server.py`) deployed via FastAPI/Uvicorn serves responsive web-based search and grounded answering with clear loading/error states.
-* **Indexing pipeline** (`src/indexing/`) performs corpus scanning, syntax-aware chunking, Unicode/code-aware tokenization, Inverse Document Frequency (IDF) calculation, and optional dense vector embedding.
-* **Retrieval** (`src/retrieval/`) executes BM25 scoring with optional rerank-first hybrid blending, reciprocal rank fusion, query expansion, cross-encoder reranking, and two-tier index/query caching.
-* **Answering** (`src/generation/`) builds character-bounded context windows and routes prompts across a multi-tier Gemini cascade (`gemini-3.8-flash` -> `gemini-3.6-flash` -> `gemini-3.5-flash-lite`) with offline fallback to local `Qwen/Qwen3-0.6B`.
+* CLI entrypoint enables indexing, searching, answering grounded queries via chosen LLM.
+* Web UI entrypoint deployed via FastAPI/Unicorn endpoint enables responsive web-based searching and answering grounded queries via chosen LLM with clear loading/error states without blocking CLI workflows.
+* Indexing pipeline performs corpus scanning with syntax-aware chunking and Unicode support. It prepares all necessary input data for performing further querying, such as calculating Invert Document Frequency, Term Frequency per chunk for each unique term, average chunk length calculation.
+* Retrieval executes BM25 scoring, further enhancing with rerank-first hybrid blending, reciprocal rank fusion, query expansion and cross-encoder reranking and in-memory/disk caching of retrieval results.
+* Answering builds character-bounded context windows and routes prompts across a multi-tier Gemini powered cascade ((`gemini-3.8-flash` -> `gemini-3.6-flash` -> `gemini-3.5-flash-lite`) with offline fallback to local `Qwen/Qwen3-0.6B`).
 
 
 
@@ -422,69 +647,25 @@ PASSED: Code Recall@5 meets threshold
 
 ## Questions
 
-### "What happens if chunks are too small? Too large?"
-* **Too small:** Each chunk loses surrounding context, splits functions or explanations in half, and creates lots of tiny fragments (like orphaned headings). Both BM25 and the LLM miss the bigger picture because the answer is scattered across multiple pieces.
-* **Too large:** Relevant sentences get diluted by unrelated text in the same chunk, which hurts BM25 length normalization and cosine precision. Worse, large chunks quickly eat up `max_context_chars` (`4000`) and `moulinette`'s `--max_context_length=2000`, leaving room for only 1–2 chunks in the prompt.
-* **Our sweet spot:** `max_chunk_size=2000` with `chunk_overlap=200` on syntax boundaries (Markdown headings, Python `class`/`def`).
+"What happens if chunks are too small? Too large?"
 
----
+Explain the program operation from the beginning till the end and scoring after running:
+uv run python -m src search "How to configure OpenAI server?" --k 10
 
-### Explain the program operation from the beginning till the end and scoring after running:
-`uv run python -m src search "How to configure OpenAI server?" --k 10`
-
-1. **CLI Startup & Validation (`src/__main__.py` → `src/main.py`):**
-   `Fire_CLI` loads `config.json` via `ConfigManager`, validates that the query is non-empty (`_validate_query`), checks `--k 10` (`_validate_k` > 0), resolves `index_dir` (`data/processed/`), and reads `hybrid`, `expand`, and `rerank` flags (all `false` by default).
-2. **Index Loading (`src/retrieval/cache.py`):**
-   `_load_index_safely` checks `bm25_index.json`'s `mtime_ns:size` fingerprint against `bm25_index.sig`. Since it matches, it loads the pre-warmed `bm25_index.pkl` directly in milliseconds instead of re-parsing JSON.
-3. **Query Tokenization & Cache Check (`src/indexing/tokenizer.py`, `src/retrieval/cache.py`):**
-   The query is tokenized into `["how", "configur", "openai", "server"]` (after lowercasing, stemming, and stopword removal). `QueryCache` hashes `(query, k=10, hybrid, expand, k1=1.5, b=0.65, index_sig)` and checks `query_cache.json`. On a cache hit, it returns saved results immediately.
-4. **BM25 Scoring & Ranking (`src/retrieval/search.py`):**
-   On a cache miss, `search_bm25` looks up postings for each token in `inverted_index` and computes:
-   $$\text{BM25}(q, d) = \sum_{t \in q} \text{IDF}(t) \cdot \frac{\text{tf}_{t,d} \cdot (k_1 + 1)}{\text{tf}_{t,d} + k_1 \cdot \left(1 - b + b \cdot \frac{|d|}{\text{avgdl}}\right)}$$
-   Then it applies our ranking refinements:
-   - **Coverage boost:** `1.0 + 0.30 * coverage` rewards chunks matching multiple distinct query terms (`openai` + `server` + `configur`).
-   - **Path/stem boost:** IDF-weighted boost when query terms match the filename stem or directory path (using `index.path_token_cache`).
-   - **Intent & path weighting:** Because `"How to configure OpenAI server?"` has no code identifiers (`_has_code_identifier` is `False`), it's treated as a natural-language docs query—boosting `docs/` / `.md` files and softly downweighting `/tests/`, `.buildkite/`, and `examples/`.
-5. **Output:**
-   Results are sorted descending, sliced to the top 10, saved to `query_cache.json`, checked for missing source files on disk, and printed as `[1] Score: ... | File: ... (start-end)`.
-
----
-
-### Concisely explain the following questions:
-
-#### 1. "What is Retrieval-Augmented Generation (RAG) and why is it useful?"
-RAG combines a **retriever** (which finds relevant chunks from an external corpus at query time) with an **LLM generator** (which reads those chunks to write an answer). It's useful because it grounds the model in up-to-date, domain-specific, or private data (like vLLM v0.10.1 docs/code) without expensive fine-tuning, reduces hallucinations, and lets you cite exact source files.
-
-#### 2. "Walk me through your complete RAG pipeline, from raw documents to a generated answer."
-1. **Ingest (`index`):** Traverse the repo (`traversal.py`), split `.md`/`.rst`/`.py`/other files on syntax boundaries (`chunking.py`), prepend `File:`/`Section:`/`Symbol:` headers, tokenize with code-aware splitting/stemming (`tokenizer.py`), build `BM25Index` (`idf.py`) + pre-warm `bm25_index.pkl`, and optionally encode `all-MiniLM-L6-v2` embeddings (`vector_index.py`).
-2. **Retrieve (`search`):** Load `BM25Index` via `IndexCache`, score with BM25 + path/intent boosts (`search.py`), optionally blend with dense vector cosine scores (`hybrid.py`) or cross-encoder rerank (`reranker.py`), and return the top-$k$ `(chunk_id, score)` spans.
-3. **Generate (`answer`):** Read the raw text spans from disk (`prompts.py`) up to `max_context_chars`, format the grounded system + user prompt, and send it through `LLMRegistry` (`registry.py`)—trying Gemini tiers if configured or falling back to local `Qwen/Qwen3-0.6B` (`generator.py`), stripping `<think>` tags before printing the final answer.
-
-#### 3. "What is the difference between TF-IDF and BM25 as retrieval methods?"
-* **TF-IDF** multiplies raw (or log) term frequency by inverse document frequency, so a word repeated 50 times in a huge file can score 50× higher and drown out concise, relevant docs.
-* **BM25** improves on TF-IDF in two ways:
-  1. **Term-frequency saturation ($k_1$):** Repeated occurrences of the same word give diminishing returns instead of growing linearly.
-  2. **Document-length normalization ($b$):** Penalizes long chunks relative to the corpus average length (`avgdl`), preventing long `.py` files or `README.md` from automatically beating short, targeted doc pages.
-
-#### 4. "What implementation choices did you make and why? What trade-offs did you consider?"
-* **BM25 default (`hybrid=False`, `rerank=False`):** Pure BM25 with code-aware tokenization + path/intent weighting hits **84% Docs / 75% Code Recall@5** in `< 2s` per 100 queries, whereas loading `torch`/embeddings/cross-encoder adds cold-start and CPU latency (and cross-encoder hurt Code `Recall@1`).
-* **Rerank-first hybrid blending (`0.75` lexical / `0.25` semantic) over RRF:** Pooling top-50 BM25 hits and min-max normalizing both scores outperformed parallel RRF in recall tests.
-* **Lazy imports & pickle pre-warming:** Deferring `torch`/`transformers` imports and writing `bm25_index.pkl` during `index` cut CLI cold-start overhead dramatically.
-* **Qwen3-0.6B local fallback + `max_new_tokens=1024`:** Keeps the pipeline 100% offline-capable while giving Qwen3 enough token budget to finish `<think>` reasoning without truncating the final answer.
-
-#### 5. "If you had more time, what would you improve in your system?"
-* **AST-based Python chunking:** Replace regex `class`/`def` splitting with Python `ast` parsing so nested methods, decorators, and docstrings stay cleanly grouped.
-* **Quantized/faster local LLM or `enable_thinking=False` toggle:** Cut local CPU `answer` latency while keeping answer quality high.
-* **Automated test suite (`pytest`):** Add unit and regression tests for tokenizer edge cases, `k <= 0` guards, cache invalidation, and recall thresholds.
-
-#### 6. What happens in the following process, explain the following output line by line concisely:
-`uv run python -m src index -s=True`
-* `Traversing: 100%|...| 2621/2621 [00:00<00:00, 3123.57file/s]` — `traversal.py` recursively scanned the corpus, matched 2,621 files with allowed extensions, and MD5-hashed them in `< 1s`.
-* `Chunking: 100%|...| 2621/2621 [00:01<00:00, 1541.39file/s]` — `indexer.py` + `chunking.py` split those 2,621 files on syntax boundaries into 16,794 chunks with context headers in ~1s.
-* `Tokenizing: 100%|...| 16794/16794 [01:21<00:00, 205.83chunk/s]` — `idf.py` + `tokenizer.py` normalized, split, and stemmed all 16,794 chunks to build `inverted_index`, `doc_lengths`, and `idf` in 1m 21s.
-* `Loading weights: 100%|...| 103/103 [00:00<00:00, 1955.77it/s]` — Because `-s=True` (`--semantic=True`) was passed, `vector_index.py` loaded the 103 weight tensors of `all-MiniLM-L6-v2` from the local HuggingFace cache.
-* `Embedding: 100%|...| 525/525 [20:44<00:00, 2.37s/batch]` — `SemanticEmbedder.encode()` ran CPU forward passes over 525 batches of 32 chunks (`525 * 32 ≈ 16,794`), mean-pooled and L2-normalized them into `vector_embeddings.npy` in 20m 44s.
-* `Ingestion complete! Indexed 16794 chunks under data/processed` — Saved `bm25_index.json`, pre-warmed `bm25_index.pkl` + `bm25_index.sig`, `index_state.json`, `vector_embeddings.npy`, and `vector_metadata.json` to `data/processed/`.
+Concisely explain the following questions:
+1. "What is Retrieval-Augmented Generation (RAG) and why is it useful?"
+2. "Walk me through your complete RAG pipeline, from raw documents to a generated answer."
+3. "What is the difference between TF-IDF and BM25 as retrieval methods?"
+4. "What implementation choices did you make and why? What trade-offs did you consider?"
+5. "If you had more time, what would you improve in your system?"
+6. What happens in the following process, explain the following output line by line concisely
+uv run python -m src index -s=True
+Traversing: 100%|███████████████████████████████████| 2621/2621 [00:00<00:00, 3123.57file/s]
+Chunking: 100%|█████████████████████████████████████| 2621/2621 [00:01<00:00, 1541.39file/s]
+Tokenizing: 100%|█████████████████████████████████| 16794/16794 [01:21<00:00, 205.83chunk/s]
+Loading weights: 100%|██████████████████████████████████| 103/103 [00:00<00:00, 1955.77it/s]
+Embedding: 100%|███████████████████████████████████████| 525/525 [20:44<00:00,  2.37s/batch]
+Ingestion complete! Indexed 16794 chunks under data/processed
 
 
 

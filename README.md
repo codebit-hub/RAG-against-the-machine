@@ -2,6 +2,31 @@
 
 # RAG-against-the-machine
 
+## Table of Contents
+
+- [Description](#description)
+  - [Objective](#objective)
+  - [Overview](#overview)
+  - [Technical Stack](#technical-stack)
+- [Instructions](#instructions)
+- [Execution & Expected Output](#execution--expected-output)
+- [Resources](#resources)
+  - [AI Usage](#ai-usage)
+- [Implementation](#implementation)
+  - [System Architecture](#system-architecture)
+  - [Traversal Strategy](#traversal-strategy)
+  - [Chunking Strategy](#chunking-strategy)
+  - [Retrieval Method](#retrieval-method)
+  - [Performance Analysis](#performance-analysis)
+  - [Answer Generation Methods](#answer-generation-methods)
+  - [Web UI Features, Responsiveness & UX Enhancements](#web-ui-features-responsiveness--ux-enhancements)
+  - [Design Decisions](#design-decisions)
+  - [Challenges Faced](#challenges-faced)
+  - [Example Usage](#example-usage)
+  - [What Could Be Improved](#what-could-be-improved)
+
+---
+
 ## Description
 
 Local Retrieval-Augmented Generation (RAG) system over a software repository and documentation corpus, combining lexical retrieval, context assembly, local LLM answer generation, and `Recall@k` evaluation.
@@ -26,7 +51,7 @@ Local Retrieval-Augmented Generation (RAG) system over a software repository and
 * **Corpus Ingestion & Indexing:** Traverses allowed file extensions, chunks text with syntax-aware splitting (`src/indexing/chunking.py`) and tokenization (`src/indexing/tokenizer.py`), builds a BM25/IDF index (`src/indexing/idf.py`, `src/indexing/indexer.py`), and persists index state (`config.json` defaults).
 * **Single-Query & Batch Retrieval:** Supports single-query search (`search`) and batch dataset retrieval (`search_dataset`, `src/dataset_runner.py`), outputting `StudentSearchResults` JSON payloads.
 * **Grounded Answer Generation:** Builds character-bounded context strings (`src/generation/prompts.py`) from retrieved spans and generates answers via a local LLM (`src/generation/generator.py`) for single queries (`answer`) and batch datasets (`answer_dataset`, outputting `StudentSearchResultsAndAnswer`).
-* **Resilient CLI & Error Handling:** Exposes `index`, `search`, `search_dataset`, `answer`, and `answer_dataset` via Python Fire with input validation, path sanitization, and graceful error reporting without Python tracebacks.
+* **Resilient CLI & Error Handling:** Exposes `index`, `search`, `search_dataset`, `answer`, `answer_dataset`, and `serve` via Python Fire with input validation (`k <= 0` early abort), path sanitization, and graceful error reporting without Python tracebacks.
 * **Retrieval Evaluation (`Recall@k`):** Compatible with `moulinette-ubuntu` span-overlap evaluation across documentation and code datasets.
 
 #### Mandatory Retrieval Performance (`moulinette-ubuntu`, `--k=10 --max_context_length=2000`)
@@ -36,24 +61,20 @@ After the implementation of the mandatory features, the program demonstrated the
 * **Corpus Traversal & Chunking:** `< 2s` for `2,621` files.
 * **Indexing without Semantic Embeddings:** `< 1m 9s` for `2,621` files (`--semantic=False`).
 * **Batch Search Latency:** `< 2s` for `100` questions (`--hybrid=False`).
-
 * **Batch Search:**
-- `02:09` minutes for `100` questions on docs
-- `01:28` minutes for `99` questions on code
-
+  - `02:09` minutes for `100` questions on docs
+  - `01:28` minutes for `99` questions on code
 * **Recall:**
-- **Docs (`100` questions):** `Recall@1`: **59.0%** | `Recall@3`: **76.0%** | `Recall@5`: **80.0%** | `Recall@10`: **85.0%**
-- **Code (`99` questions):** `Recall@1`: **35.4%** | `Recall@3`: **52.5%** | `Recall@5`: **61.6%** | `Recall@10`: **71.7%**
-
-
+  - **Docs (`100` questions):** `Recall@1`: **59.0%** | `Recall@3`: **76.0%** | `Recall@5`: **80.0%** | `Recall@10`: **85.0%**
+  - **Code (`99` questions):** `Recall@1`: **35.4%** | `Recall@3`: **52.5%** | `Recall@5`: **61.6%** | `Recall@10`: **71.7%**
 
 #### Bonus Features
 
 * **Semantic Embeddings (`src/indexing/vector_index.py`):** Builds a dense vector index using `sentence-transformers/all-MiniLM-L6-v2` (384-dim bi-encoder) alongside the lexical index when `--semantic=True` is passed to `index`.
 * **Hybrid Retrieval (`src/retrieval/hybrid.py`):** Combines BM25 lexical candidates with normalized `all-MiniLM-L6-v2` cosine similarities (`--hybrid=True`), plus optional query expansion (`QueryExpander`) and cross-encoder reranking (`cross-encoder/ms-marco-MiniLM-L-6-v2` via `--rerank=True`, disabled by default).
 * **Incremental Indexing (`src/indexing/indexer.py`, `src/indexing/traversal.py`):** Tracks file state and chunk configuration (`index_state.json`) to re-index only modified or deleted files instead of rebuilding the full corpus index.
-* **Index & Query Caching (`src/retrieval/cache.py`):** Caches loaded BM25 indexes (`IndexCache`) and query results (`QueryCache`) to speed up startup and repeated lookups.
-* **Local HTTP API (`src/api/server.py`, `serve` command):** Exposes retrieval and answer endpoints over a local HTTP server so external clients and UIs can drive the pipeline beyond the CLI.
+* **Index & Query Caching (`src/retrieval/cache.py`):** Caches loaded BM25 indexes (`IndexCache` with pre-warmed `bm25_index.pkl`) and query results (`QueryCache`) to speed up cold starts and repeated lookups.
+* **Local HTTP API (`src/api/server.py`, `serve` command):** Exposes retrieval and answer endpoints over a local FastAPI/Uvicorn HTTP server with a responsive Web UI (`src/api/static/index.html`).
 
 ### Optional & Engineering Features
 
@@ -66,100 +87,106 @@ After the implementation of the mandatory features, the program demonstrated the
 
 * **Corpus Traversal & Chunking:** `< 2s` for `2,621` files.
 * **Indexing with Semantic Embeddings:**
-- Tokenizing: `< 1m 05s` for `2,621` files and `16817` tokens (`--semantic=True`).
-- Embedding: `17m 22s` for `526` tensors
-* **Batch Search Latency:** `< 2s` for `100` questions (`--hybrid=True`).
+  - Tokenizing: `< 1m 05s` for `2,621` files and `16,817` chunks (`--semantic=True`).
+  - Embedding: `17m 22s` for `526` batches (`batch_size=32`).
+* **Batch Search Latency:** `< 2s` for `100` questions (`--hybrid=True` warm).
+* **Batch Search (including model load):**
+  - `02:14` minutes for `100` questions on docs
+  - `01:19` minutes for `99` questions on code
+* **Recall (Public Dataset):**
+  - **Docs (`100` questions):** `Recall@1`: **63.0%** | `Recall@3`: **83.0%** | `Recall@5`: **89.0%** | `Recall@10`: **94.0%**
+  - **Code (`99` questions):** `Recall@1`: **58.6%** | `Recall@3`: **81.8%** | `Recall@5`: **84.8%** | `Recall@10`: **91.9%**
 
+#### Enhanced Mandatory Performance (`moulinette-ubuntu`, `--k=10 --max_context_length=2000`, `--hybrid=False`)
+
+* **Corpus Traversal & Chunking:** `< 2s` for `2,621` files.
+* **Indexing without Semantic Embeddings:**
 * **Batch Search:**
-- `02:14` minutes for `100` questions on docs
-- `01:19` minutes for `99` questions on code
+  - `00:14` seconds for `100` questions on docs
+  - `00:10` seconds for `99` questions on code
 
-* **Recall:**
-* **Docs (`100` questions):** `Recall@1`: **63.0%** | `Recall@3`: **83.0%** | `Recall@5`: **89.0%** | `Recall@10`: **94.0%**
-* **Code (`99` questions):** `Recall@1`: **58.6%** | `Recall@3`: **81.8%** | `Recall@5`: **84.8%** | `Recall@10`: **91.9%**
+* **Recall (Private Dataset — Round 2 Evaluation):**
+  - **Docs (`100` questions):** `Recall@1`: **60.0%** | `Recall@3`: **77.0%** | `Recall@5`: **83.0%** ($\ge 0.80$ PASS) | `Recall@10`: **89.0%**
+  - **Code (`100` questions):** `Recall@1`: **51.0%** | `Recall@3`: **69.0%** | `Recall@5`: **75.0%** ($\ge 0.50$ PASS) | `Recall@10`: **77.0%**
 
+* **Recall (Public Dataset — Round 2 Tuned):**
+  - **Docs (`100` questions):** `Recall@1`: **68.0%** | `Recall@3`: **84.0%** | `Recall@5`: **85.0%** | `Recall@10`: **90.0%**
+  - **Code (`99` questions):** `Recall@1`: **55.6%** | `Recall@3`: **69.7%** | `Recall@5`: **79.8%** | `Recall@10`: **84.8%**
 
 #### Final Implementation
-With the bonus and optional features integrated, the system has evolved into a hybrid, incremental, and multi-interface RAG engine that pairs BM25 lexical precision with all-MiniLM-L6-v2 dense embeddings (--hybrid=True), stateful delta indexing (index_state.json), and index/query caching for sub-two-second batch retrieval. Beyond the CLI, it now exposes a local FastAPI HTTP server (src/api/server.py), supports multilingual Unicode tokenization, externalizes runtime parameters via config.json, and routes answer generation through a resilient multi-tier Gemini fallback chain (gemini-3.8-flash $\rightarrow$ gemini-3.6-flash $\rightarrow$ gemini-3.5-flash-lite) with seamless offline fallback to Qwen/Qwen3-0.6B.
 
+With the bonus, optional, and Round 2 optimizations integrated, the system is a hybrid, incremental, and multi-interface RAG engine:
+
+* **Entry Points & Config:** `src/__main__.py`, `src/rag/__init__.py`, `src/main.py` (`Fire_CLI`), `src/config.py` (`ConfigManager` + `config.json`), and `src/models.py` (Pydantic v2 contracts).
+* **Indexing (`src/indexing/`):** `traversal.py` (MD5 delta tracking), `chunking.py` (fence-safe Markdown/RST and Python `class`/`def` splitting), `tokenizer.py` (`NFKD` normalization, identifier splitting, `_light_stem`), `idf.py` (`BM25Index` with `path_token_cache`), `indexer.py` (orchestration + `bm25_index.pkl` pre-warming), and `vector_index.py` (`SemanticEmbedder` + `VectorIndex`).
+* **Retrieval (`src/retrieval/`):** `search.py` (BM25 + coverage, path/stem/dir boosts, NL/code intent weighting), `hybrid.py` (rerank-first normalized blending and RRF), `reranker.py` (optional `CrossEncoderReranker`), `query_expansion.py` (`QueryExpander`), and `cache.py` (`IndexCache` + `QueryCache`).
+* **Generation (`src/generation/`):** `prompts.py` (bounded context assembly with ghost-edit/binary guards), `registry.py` (`LLMRegistry` cascade), `generator.py` (`LocalGenerator` for `Qwen/Qwen3-0.6B` with `<think>` handling), and `gemini_generator.py` (`GeminiGenerator` via `google-genai`).
+* **Batch & Web (`src/dataset_runner.py`, `src/api/`):** Batch dataset runner (`run_search_dataset`, `run_answer_dataset`) and FastAPI/Uvicorn server (`src/api/server.py`) with interactive Web UI (`src/api/static/index.html`).
 
 ### Technical Stack
 
 * **Environment & OS:**
-- Linux (tested on Debian and Ubuntu),
-- Python 3.13+,
-- `uv` virtual environments, `make` (`lint`, `lint-strict`, `install`), and `moulinette-ubuntu` evaluation harness.
-
+  - Linux (tested on Debian and Ubuntu)
+  - Python 3.13+
+  - `uv` virtual environments, `make` (`lint`, `lint-strict`, `install`), and `moulinette-ubuntu` evaluation harness.
 * **Models & Inference:**
-- Dense Bi-Encoder: `sentence-transformers/all-MiniLM-L6-v2` (384-dim cosine similarity).
-- Cross-Encoder Reranker (optional): `cross-encoder/ms-marco-MiniLM-L-6-v2`.
-- Remote LLM Cascade: `gemini-3.8-flash` $\rightarrow$ `gemini-3.6-flash` $\rightarrow$ `gemini-3.5-flash-lite` (via `GEMINI_API_KEY`).
-- Local Offline Fallback LLM: `Qwen/Qwen3-0.6B` via Hugging Face `transformers` pipelines.
-
+  - Dense Bi-Encoder: `sentence-transformers/all-MiniLM-L6-v2` (384-dim cosine similarity).
+  - Cross-Encoder Reranker (optional): `cross-encoder/ms-marco-MiniLM-L-6-v2`.
+  - Remote LLM Cascade: `gemini-3.8-flash` $\rightarrow$ `gemini-3.6-flash` $\rightarrow$ `gemini-3.5-flash-lite` (via `GEMINI_API_KEY`).
+  - Local Offline Fallback LLM: `Qwen/Qwen3-0.6B` via Hugging Face `transformers` pipelines.
 * **HTTP API & Web UI:** `FastAPI` + `Uvicorn` local server (`127.0.0.1:8000`, interactive Web UI and `/docs`).
 * **Key Python Libraries & Standard Modules by Purpose:**
-* **CLI, Schemas & Config:** `fire`, `pydantic`, `json`, `os`, `sys`, `copy`.
-* **Filesystem, Hashing & Caching:** `pathlib`, `hashlib`, `numpy`.
-* **Text, Regex & Unicode:** `re`, `regex`, `unicodedata`, `math`.
-* **ML, Embeddings & Progress:** `torch`, `transformers`, `tqdm`.
+  - **CLI, Schemas & Config:** `fire`, `pydantic`, `json`, `os`, `sys`, `copy`.
+  - **Filesystem, Hashing & Caching:** `pathlib`, `hashlib`, `pickle`, `numpy`.
+  - **Text, Regex & Unicode:** `re`, `regex`, `unicodedata`, `math`.
+  - **ML, Embeddings & Progress:** `torch`, `transformers`, `tqdm`, `google-genai`.
 
+---
 
 ## Instructions
 
 * **Configure Cache Paths (42 School / Quota-Limited Machines):**
-* Redirect Hugging Face (`HF_HOME`) and `uv` (`UV_CACHE_DIR`) caches to a large local partition (e.g., `/goinfre` or `/sgoinfre`) before installing PyTorch, Sentence-Transformers, and Qwen weights.
-* Add to `~/.zshrc` or `~/.bashrc`:
-```bash
-export HF_HOME="/path/to/large/partition/hf_cache"
-export UV_CACHE_DIR="/path/to/large/partition/uv_cache"
-
-```
-
-
-* Reload shell configuration:
-```bash
-source ~/.zshrc  # or source ~/.bashrc
-
-```
-
-
-
+  - Redirect Hugging Face (`HF_HOME`) and `uv` (`UV_CACHE_DIR`) caches to a large local partition (e.g., `/goinfre` or `/sgoinfre`) before installing PyTorch, Sentence-Transformers, and Qwen weights.
+  - Add to `~/.zshrc` or `~/.bashrc`:
+    ```bash
+    export HF_HOME="/path/to/large/partition/hf_cache"
+    export UV_CACHE_DIR="/path/to/large/partition/uv_cache"
+    ```
+  - Reload shell configuration:
+    ```bash
+    source ~/.zshrc  # or source ~/.bashrc
+    ```
 
 * **Install Dependencies & Environment:**
-* Clone the repository and run the Makefile setup target (creates the `uv` virtual environment and installs dependencies):
-```bash
-make install
-
-```
-
-
-
+  - Clone the repository and run the Makefile setup target (creates the `uv` virtual environment and installs dependencies):
+    ```bash
+    make install
+    ```
 
 * **Configure Optional Remote Gemini Fallback:**
-* Export `GEMINI_API_KEY` to enable the remote Gemini tier cascade (`gemini-3.8-flash` $\rightarrow$ `gemini-3.6-flash` $\rightarrow$ `gemini-3.5-flash-lite`) or provide it in .env file stored in the root project directory; if unset or offline, the system automatically falls back to local `Qwen/Qwen3-0.6B`:
-```bash
-export GEMINI_API_KEY="your_api_key_here"
+  - Export `GEMINI_API_KEY` to enable the remote Gemini tier cascade (`gemini-3.8-flash` $\rightarrow$ `gemini-3.6-flash` $\rightarrow$ `gemini-3.5-flash-lite`) or provide it in `.env` at the project root; if unset or offline, the system automatically falls back to local `Qwen/Qwen3-0.6B`:
+    ```bash
+    export GEMINI_API_KEY="your_api_key_here"
+    ```
 
-```
+### Viewing `.npy` files
 
-### Viewing .npy files
-
-.npy files, such as vector_embeddings.npy, is a NumPy binary file that stores the semantic embeddings (dense vector rows) used for similarity search (consine), where:
+`.npy` files, such as `data/processed/vector_embeddings.npy`, are NumPy binary files storing the semantic embeddings (dense vector rows) used for cosine similarity search, where:
 
 - **Shape**: one row per chunk ID.
-- **Type**: typically float32.
-- **Values**: L2-normalized vectors, usually 384 numbers per row for all-MiniLM-L6-v2.
-- **Related file**: vector_metadata.json maps row positions to chunk_id values.
+- **Type**: `float32`.
+- **Values**: L2-normalized vectors, 384 numbers per row for `all-MiniLM-L6-v2`.
+- **Related file**: `data/processed/vector_metadata.json` maps row positions to `chunk_id` values.
 
-VS Code does not display binary .npy files directly. Inspect it using Python in the terminal, but first activate .venv:
+VS Code does not display binary `.npy` files directly. Inspect it using Python in the terminal after activating `.venv`:
 
 ```bash
-source /path/to/.venv/bin/activate
+source .venv/bin/activate
 
 python - <<'PY'
 import numpy as np
 
-path = "/src/indexing/vector_embeddings.npy"
+path = "data/processed/vector_embeddings.npy"
 vectors = np.load(path)
 
 print("Shape:", vectors.shape)
@@ -174,68 +201,36 @@ PY
 
 ### 1. Index the Corpus
 
-* **Command (Lexical + Semantic Vector Index):**
-
-*Options:*
-`--max_chunk_size: int`
-`--corpus_path: str`
-`--index_dir: str`
-`--semantic: bool`
+*Options:* `--max_chunk_size: int`, `--corpus_path: str`, `--index_dir: str`, `--semantic: bool`
 
 ```bash
 uv run python -m src index --semantic=True
-
 ```
-
 
 * **Expected Terminal Output:**
-```text
-Traversing: 100%|██████████████████████████████████| 2621/2621 [00:00<00:00, 6305.71file/s]
-Chunking: 100%|████████████████████████████████████| 2621/2621 [00:00<00:00, 2639.57file/s]
-Tokenizing: 100%|████████████████████████████████| 16817/16817 [01:09<00:00, 243.71chunk/s]
-Loading weights: 100%|█████████████████████████████████| 103/103 [00:00<00:00, 4822.06it/s]
-Embedding: 100%|██████████████████████████████████████| 526/526 [17:22<00:00,  1.98s/batch]
-Ingestion complete! Indexed 16817 chunks under data/processed
-
-```
-
-
-*(Subsequent runs without corpus changes exit immediately with `No files modified. Index is up to date.`)*
+  ```text
+  Traversing: 100%|██████████████████████████████████| 2621/2621 [00:00<00:00, 6305.71file/s]
+  Chunking: 100%|████████████████████████████████████| 2621/2621 [00:00<00:00, 2639.57file/s]
+  Tokenizing: 100%|████████████████████████████████| 16817/16817 [01:09<00:00, 243.71chunk/s]
+  Loading weights: 100%|█████████████████████████████████| 103/103 [00:00<00:00, 4822.06it/s]
+  Embedding: 100%|██████████████████████████████████████| 526/526 [17:22<00:00,  1.98s/batch]
+  Ingestion complete! Indexed 16817 chunks under data/processed
+  ```
+  *(Subsequent runs without corpus changes exit immediately with `No files modified. Index is up to date.`)*
 
 ### 2. CLI Single-Query Search & Answer Generation
 
-*Options:*
-`--query: str`
-`--k: int`
-`---index_dir: str`
-`--hybrid: bool`
-`--expand: bool`
-`--rerank: bool`
+*Search Options:* `--query: str`, `--k: int`, `--index_dir: str`, `--hybrid: bool`, `--expand: bool`, `--rerank: bool`
 
-* **Search Only (`--hybrid=True`):**
 ```bash
 uv run python -m src search \
   --query="How do you configure data parallel deployment in vLLM?" \
   --k=5
-
 ```
 
+* **Expected Output:** Ranked formatted list of top-$k$ source spans (`file_path`, character offsets `first_character_index`–`last_character_index`, and relevance score).
 
-* **Expected Output:** Ranked JSON/formatted list of top-$k$ source spans (`file_path`, character offsets `first_character_index`–`last_character_index`, and relevance score).
-
-
-* **Grounded Answer Generation (`--verbose=True` inspects fallback tier & context):**
-
-*Options:*
-`--query: Any`
-`--k: int`
-`--corpus_path: str`
-`--index_dir: str`
-`--hybrid: bool`
-`--expand: bool`
-`--rerank: bool`
-`--model: str`
-`--verbose: bool`
+*Answer Options:* `--query: Any`, `--k: int`, `--corpus_path: str`, `--index_dir: str`, `--hybrid: bool`, `--expand: bool`, `--rerank: bool`, `--model: str`, `--verbose: bool`
 
 ```bash
 uv run python -m src answer \
@@ -243,48 +238,23 @@ uv run python -m src answer \
   --hybrid=True \
   --model=gemini-3.8-flash \
   --verbose=True
-
 ```
-
 
 * **Expected Output:**
-```text
-[Model Tier] gemini-3.8-flash (succeeded)
-[Retrieved Sources]
-  1. data/raw/vllm-0.10.1/docs/serving/data_parallel_deployment.md (2491-3465)
-  2. data/raw/vllm-0.10.1/docs/serving/data_parallel_deployment.md (0-1705)
-[Answer]
-To configure data parallel deployment in vLLM, launch `vllm serve` with `--data-parallel-size <N>`...
-
-```
-
-
-
-
-*(Pass `--model=local` to bypass remote tiers and run offline on `Qwen/Qwen3-0.6B`.)*
+  ```text
+  [Model Tier] gemini-3.8-flash (succeeded)
+  [Retrieved Sources]
+    1. data/raw/vllm-0.10.1/docs/serving/data_parallel_deployment.md (2491-3465)
+    2. data/raw/vllm-0.10.1/docs/serving/data_parallel_deployment.md (0-1705)
+  [Answer]
+  To configure data parallel deployment in vLLM, launch `vllm serve` with `--data-parallel-size <N>`...
+  ```
+  *(Pass `--model=local` to bypass remote tiers and run offline on `Qwen/Qwen3-0.6B`. Passing `--k 0` or negative `k` prints a warning to `stderr` and aborts immediately without loading indexes or weights.)*
 
 ### 3. Batch Dataset Execution & Evaluation
 
-
-* **Batch Search & Answer:**
-
-*Batch Search Options:
-`--dataset_path: str`
-`--k: int`
-`--save_directory`
-`--index_dir: str`
-`--hybrid: bool`
-`--expand: bool`
-`--rerank: bool`
-
-
-*Batch Answer Options:
-`--student_search_results_path: str`
-`--save_directory: str`
-`--corpus_path: str`
-`--index_dir: str`
-`--model: str`
-
+*Batch Search Options:* `--dataset_path: str`, `--k: int`, `--save_directory: str`, `--index_dir: str`, `--hybrid: bool`, `--expand: bool`, `--rerank: bool`
+*Batch Answer Options:* `--student_search_results_path: str`, `--save_directory: str`, `--corpus_path: str`, `--index_dir: str`, `--model: str`
 
 ```bash
 uv run python -m src search_dataset \
@@ -297,76 +267,35 @@ uv run python -m src answer_dataset \
   --student_search_results_path=data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
   --save_directory=data/output/search_results/UnansweredQuestions \
   --model=gemini-3.8-flash
-
 ```
-
-
-* **Expected Output:** Progress bars (`Loading weights: 100%`, `Searching Dataset: 100%`, followed by confirmation that `StudentSearchResults` / `StudentSearchResultsAndAnswer` JSON files were atomically saved.
-
-For example:
-
-
-Loading weights: 100%|█████████████████████████████████| 103/103 [00:00<00:00, 5356.38it/s]
-Searching Dataset: 100%|█████████████████████████████████| 100/100 [02:14<00:00,  1.35s/it]
-Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_docs_public.json'.
-
 
 * **42 Retrieval Evaluation (`moulinette-ubuntu`):**
+  ```bash
+  uv run python -m src index
 
-*Dataset Testing*
-```bash
-uv run python -m src index
-```
+  uv run python -m src search_dataset \
+    --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
+    --k=10 \
+    --save_directory=data/output/search_results/UnansweredQuestions
 
-Output:
+  uv run python -m src search_dataset \
+    --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
+    --k=10 \
+    --save_directory=data/output/search_results/UnansweredQuestions
 
-Traversing: 100%|██████████████████████████████| 2621/2621 [00:00<00:00, 6282.20file/s]
-Chunking: 100%|███████████████████████████████| 2621/2621 [00:00<00:00, 10914.57file/s]
-Tokenizing: 100%|████████████████████████████| 16408/16408 [01:05<00:00, 251.02chunk/s]
-Ingestion complete! Indexed 16408 chunks under data/processed
+  ./moulinette-ubuntu evaluate_student_search_results \
+    data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+    data/datasets/AnsweredQuestions/dataset_docs_public.json \
+    --k=10 --max_context_length=2000
 
-
-```bash
-uv run python -m src search_dataset \
-  --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
-  --k=10 \
-  --save_directory=data/output/search_results/UnansweredQuestions
-```
-
-Output:
-
-Searching Dataset: 100%|█████████████████████████| 100/100 [00:02<00:00, 39.49it/s]
-Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_docs_public.json'.
-
-```bash
-uv run python -m src search_dataset \
-  --dataset_path=data/datasets/UnansweredQuestions/dataset_code_public.json \
-  --k=10 \
-  --save_directory=data/output/search_results/UnansweredQuestions
-```
-
-Output:
-Searching Dataset: 100%|███████████████████████████| 99/99 [00:02<00:00, 34.08it/s]
-Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_code_public.json'.
-
-
-```bash
-./moulinette-ubuntu evaluate_student_search_results \
-  data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
-  data/datasets/AnsweredQuestions/dataset_docs_public.json \
-  --k=10 --max_context_length=2000
-```
-
-```bash
-./moulinette-ubuntu evaluate_student_search_results \
-  data/output/search_results/UnansweredQuestions/dataset_code_public.json \
-  data/datasets/AnsweredQuestions/dataset_code_public.json \
-  --k=10 --max_context_length=2000
-```
-
+  ./moulinette-ubuntu evaluate_student_search_results \
+    data/output/search_results/UnansweredQuestions/dataset_code_public.json \
+    data/datasets/AnsweredQuestions/dataset_code_public.json \
+    --k=10 --max_context_length=2000
+  ```
 * **Expected Output:** Schema validation (`Student data is valid: True`) and `Recall@1`, `Recall@3`, `Recall@5`, and `Recall@10` metrics.
 
-For documents:
+*For documents:*
 
 Student data is valid: True
 Total number of questions: 100
@@ -383,7 +312,7 @@ Total number of questions with student sources: 100
 {'recall@1': 0.63, 'recall@3': 0.83, 'recall@5': 0.89, 'recall@10': 0.94}
 
 
-For code:
+*For code:*
 Student data is valid: True
 Total number of questions: 99
 Total number of questions with sources: 99
@@ -399,30 +328,22 @@ Total number of questions with student sources: 99
 {'recall@1': 0.5858585858585859, 'recall@3': 0.8181818181818182, 'recall@5': 0.8484848484848485, 'recall@10': 0.9191919191919192}
 
 
-
 ### 4. Local HTTP API & Web UI
 
-* **Start the Local Server:**
 ```bash
 uv run python -m src serve --host=127.0.0.1 --port=8000
-
 ```
-
 
 * **Expected Terminal Output:**
-```text
-INFO:     Started server process
-INFO:     Waiting for application startup.
-INFO:     Application startup complete.
-INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+  ```text
+  INFO:     Started server process
+  INFO:     Waiting for application startup.
+  INFO:     Application startup complete.
+  INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+  ```
+* Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in a browser for the interactive Web UI, or [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) for Swagger API docs.
 
-```
-
-
-* **Expected Web / API Behavior:**
-* Open `[http://127.0.0.1:8000](http://127.0.0.1:8000)` in a browser to access the interactive Web UI (or `[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)` for Swagger API docs).
-* Submitting a query triggers hybrid retrieval against the loaded index and displays the active model tier, grounded answer, and clickable source file paths with character-span offsets.
-
+---
 
 ## Resources
 
@@ -477,135 +398,83 @@ INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
 
 ### AI Usage
 
-* **Retrieval Tuning & Failure Analysis:** Used AI as a co-pilot to take on new and challenging tasks, diagnose top-$k$ miss patterns, formulate ranking and tokenization hypotheses (IDF filename-stem precision, unique query-term coverage, `tests/` downweighting, pool-level cosine normalization, consonant collapsing, and hyphen-number token joining), analyze search results to find misses and validate trade-offs against `moulinette-ubuntu` benchmarks.
+* **Retrieval Tuning & Failure Analysis:** Used AI as a co-pilot to diagnose top-$k$ miss patterns across public and private datasets, formulate ranking and tokenization hypotheses (IDF filename-stem/directory precision, unique query-term coverage, `tests/`/`.buildkite/`/`examples/` downweighting, NL vs. code intent detection, pool-level cosine normalization, consonant collapsing, plural-before-suffix stemming, and hyphen-number token joining), and validate trade-offs against `moulinette-ubuntu` benchmarks.
+* **Architecture, Fallback & Interface Design (`src/generation/`, `src/api/server.py`, `src/main.py`):** Used AI to structure the multi-tier Gemini fallback chain (`gemini-3.8-flash` $\rightarrow$ `gemini-3.6-flash` $\rightarrow$ `gemini-3.5-flash-lite`) with offline `Qwen/Qwen3-0.6B` fallback, `<think>` token-budget diagnostics, `--verbose` diagnostics, and FastAPI/Web UI workflows.
+* **Documentation & README Drafting (`README_final.md`):** Used AI to organize, edit, and verify project overview, feature breakdowns, installation/execution instructions, implementation notes, and reference sections against the codebase and verified evaluation runs.
 
-
-* **Architecture, Fallback & Interface Design (`src/generation/`, `src/api/server.py`, `src/main.py`):** Used AI to structure the multi-tier Gemini fallback chain (`gemini-3.8-flash` $\rightarrow$ `gemini-3.6-flash` $\rightarrow$ `gemini-3.5-flash-lite`) with offline `Qwen/Qwen3-0.6B` fallback, `--verbose` diagnostics, and FastAPI/Web UI workflows.
-
-* **Documentation & README Drafting (`README.md`):** Used AI to organize, edit, and format project overview, feature breakdowns, installation/execution instructions, implementation notes, and reference sections while keeping final implementation choices and evaluation metrics grounded in verified runs.
-
-
+---
 
 ## Implementation
 
 ### System Architecture
 
-* **CLI Entrypoint & Schemas (`src/main.py`, `src/models.py`):** Exposes `index`, `search`, `search_dataset`, `answer`, `answer_dataset`, and `serve` via Python Fire; enforces strict Pydantic/JSON data contracts (`StudentSearchResults`, `StudentSearchResultsAndAnswer`).
-* **Indexing Pipeline (`src/indexing/`):** Orchestrates directory scanning (`traversal.py`), syntax-aware chunking (`chunking.py`), code/Unicode tokenization (`tokenizer.py`), BM25/IDF index construction (`idf.py`, `indexer.py`), and optional `all-MiniLM-L6-v2` dense embeddings (`vector_index.py`).
-* **Retrieval & Caching (`src/retrieval/`):** Executes BM25 scoring (`search.py`), rerank-first hybrid blending (`hybrid.py`), optional query expansion (`query_expansion.py`) and cross-encoder reranking (`reranker.py`), and in-memory/disk caching (`cache.py`).
-* **Generation & Fallback (`src/generation/`):** Builds character-bounded context windows (`prompts.py`) and routes prompts across a multi-tier Gemini cascade (`gemini-3.8-flash` $\rightarrow$ `gemini-3.6-flash` $\rightarrow$ `gemini-3.5-flash-lite`) with offline fallback to local `Qwen/Qwen3-0.6B` (`generator.py`, `registry.py`).
-* **HTTP API & Web UI (`src/api/server.py`):** Serves search and grounded answer endpoints over FastAPI/Uvicorn for programmatic and browser-driven interaction.
-
-
+* **CLI Entrypoint & Schemas (`src/__main__.py`, `src/main.py`, `src/models.py`, `src/dataset_runner.py`):** Exposes `index`, `search`, `search_dataset`, `answer`, `answer_dataset`, and `serve` via Python Fire; lazy-imports `torch`/`transformers` only when needed; enforces strict Pydantic/JSON data contracts (`StudentSearchResults`, `StudentSearchResultsAndAnswer`) and aborts early on `k <= 0`.
+* **Indexing Pipeline (`src/indexing/`):** Orchestrates directory scanning (`traversal.py`), syntax-aware chunking (`chunking.py`), code/Unicode tokenization (`tokenizer.py`), BM25/IDF index construction (`idf.py`, `indexer.py`), pre-warmed pickle caching, and optional `all-MiniLM-L6-v2` dense embeddings (`vector_index.py`).
+* **Retrieval & Caching (`src/retrieval/`):** Executes BM25 scoring (`search.py`) with per-instance `path_token_cache`, rerank-first hybrid blending (`hybrid.py`), optional query expansion (`query_expansion.py`) and cross-encoder reranking (`reranker.py`), and two-tier index/query caching (`cache.py`).
+* **Generation & Fallback (`src/generation/`):** Builds character-bounded context windows (`prompts.py`) and routes prompts across a multi-tier Gemini cascade (`gemini-3.8-flash` $\rightarrow$ `gemini-3.6-flash` $\rightarrow$ `gemini-3.5-flash-lite`) with offline fallback to local `Qwen/Qwen3-0.6B` (`generator.py`, `gemini_generator.py`, `registry.py`).
+* **HTTP API & Web UI (`src/api/server.py`, `src/api/static/index.html`):** Serves search and grounded answer endpoints over FastAPI/Uvicorn with an interactive single-page Web UI.
 
 ### Traversal Strategy
 
-* **Extension Filtering & State Tracking (`src/indexing/traversal.py`, `src/indexing/indexer.py`):** Scans allowed code, documentation, and config extensions while persisting file metadata and chunk configuration signatures (`max_chunk_size:overlap`) in `index_state.json`.
-* **Incremental Delta Updates:** Computes file changes and deletions against `index_state.json` to re-index or purge only modified/removed files rather than rebuilding the full index from scratch (`< 2s` traversal/chunking across `2,621` files).
-
-
+* **Extension Filtering & State Tracking (`src/indexing/traversal.py`, `src/indexing/indexer.py`):** Scans allowed code, documentation, and config extensions while persisting MD5 file hashes and chunk configuration signatures (`max_chunk_size:overlap`) in `index_state.json`.
+* **Incremental Delta Updates:** Computes changed and deleted files against `index_state.json` to re-index or purge only modified/removed files rather than rebuilding the full index from scratch (`< 2s` traversal/chunking across `2,621` files).
 
 ### Chunking Strategy
 
 * **Syntax-Aware Splitting (`src/indexing/chunking.py`):**
-* Markdown (`.md`): Splits along fence-safe `#`/`##`/`###` heading boundaries (merging tiny leading sections) with paragraph/heading fallbacks inside oversized sections (`max_size=2000`, `overlap=200`).
-* Python (`.py`): Splits along top-level `class`, `def`, and `async def` boundaries while preserving `max_size` and `overlap` constraints.
-* Fallback (`.txt`, `.rst`, `.c`, `.cu`, `.h`, config/scripts): Splits on line boundaries with `max_size` and `overlap` enforcement.
-
-
+  - **Markdown & RST (`.md`, `.rst`):** Splits along fence-safe `#`/`##`/`###` heading boundaries, merges tiny leading heading-only sections (`< 200` chars) into the following chunk so headings are never orphaned, and applies paragraph/line fallbacks inside oversized sections (`max_size=2000`, `overlap=200`).
+  - **Python (`.py`):** Splits along top-level `class`, `def`, and `async def` boundaries while preserving `max_size` and `overlap` constraints.
+  - **Fallback (`.txt`, `.c`, `.cc`, `.cu`, `.h`, config/scripts):** Splits on line boundaries with `max_size` and `overlap` enforcement.
 * **Context Header Enrichment (`src/indexing/indexer.py`):** Prepends `File:` path metadata, doubled `Section:` heading breadcrumbs for `.md`/`.rst` (BM25F-style field weighting), and enclosing `Symbol:` signatures for `.py` chunks.
-
-
 
 ### Retrieval Method
 
-* **Tokenization & Normalization (`src/indexing/tokenizer.py`):** Applies `NFKD` diacritic folding and case-folding, filters English stopwords, preserves verbatim `snake_case`/`camelCase` identifiers alongside split sub-tokens and acronym splits, collapses doubled trailing consonants after `-ing`/`-ed` stripping (`embedding` $\rightarrow$ `embed`), and joins hyphenated letter-number tokens (`GPT-2` $\rightarrow$ `gpt2`).
-
-
-* **BM25 Lexical Scoring (`src/retrieval/search.py`):** Computes saturated TF/IDF scores with `bm25_b = 0.45`, applies a unique query-term coverage multiplier (`1.0 + 0.30 * coverage`), downweights `tests/` paths by `0.65x` unless `"test"`/`"tests"` is queried, and applies an IDF-weighted, precision-squared filename-stem boost (`1.0 + 0.20 * min(idf_weight, 2.5) * (stem_precision ** 2)`).
-
-
+* **Tokenization & Normalization (`src/indexing/tokenizer.py`):** Applies `NFKD` diacritic folding and case-folding, filters a module-level `frozenset` of English stopwords, preserves verbatim `snake_case`/`camelCase` identifiers alongside split sub-tokens and acronym splits, collapses doubled trailing consonants after `-ing`/`-ed` stripping (`embedding` $\rightarrow$ `embed`), applies plural `-s` stripping before `-ing`/`-ed` stripping (`embeddings` $\rightarrow$ `embed`), and joins hyphenated letter-number tokens (`GPT-2` $\rightarrow$ `gpt2`).
+* **BM25 Lexical Scoring & Intent Weighting (`src/retrieval/search.py`):** Computes saturated TF/IDF scores (`k1=1.5`, `b=0.65`), applies a unique query-term coverage multiplier (`1.0 + 0.30 * coverage`), boosts matching filename-stem and directory-path tokens (memoized per `BM25Index` instance via `index.path_token_cache`), downweights `/tests/` by `0.65x` unless `"test"`/`"tests"` is queried, and detects natural-language docs queries via `_has_code_identifier()` (ignoring proper nouns like `vLLM`, `HuggingFace`, `Qwen2.5-Omni`) to boost `docs/`/`.md` and attenuate `.buildkite/` and `examples/`.
 * **Rerank-First Hybrid Search (`src/retrieval/hybrid.py`):** Fetches a `pool_k = max(k * 5, 50)` BM25 candidate pool, min-max normalizes both BM25 scores and `all-MiniLM-L6-v2` cosine similarities across the pool, and blends them (`0.75 * norm_bm25 + 0.25 * norm_cos`); keeps `ms-marco-MiniLM-L-6-v2` cross-encoder reranking optional (`--rerank=False` by default).
-
-
 
 ### Performance Analysis
 
-* **Throughput & Latency:** Traverses/chunks `2,621` files in `< 2s`, builds BM25 + semantic embeddings in `< 1m 05s`, and runs `100`-question hybrid batch searches in `< 2s`.
-* **Recall Gains (`moulinette-ubuntu`, `--k=10 --max_context_length=2000`, `--hybrid=True`):**
-* **Docs (`100` questions):** `Recall@1`: **63.0%** | `Recall@3`: **83.0%** | `Recall@5`: **89.0%** (91.0% raw top-5 prior to 2,000-char context truncation) | `Recall@10`: **94.0%** (up from 89.0%).
-* **Code (`99` questions):** `Recall@1`: **58.6%** (up from 55.6%) | `Recall@3`: **81.8%** (up from 72.7%) | `Recall@5`: **84.8%** (up from 78.8%) | `Recall@10`: **91.9%** (up from 88.9%).
-
-
-
-
+* **Throughput & Cold-Start Latency:**
+  - Traverses/chunks `2,621` files in `< 2s`; builds BM25 index in `< 1m 09s` (and pre-warms `bm25_index.pkl` + compact `bm25_index.json` during `index`).
+  - Lazy-importing `torch`/`transformers` and caching `index.path_token_cache` across dataset queries keeps `100`-question BM25 batch searches under `2s` (well within the 90s/200-question budget).
+* **Public Dataset Recall (`moulinette-ubuntu`, `--k=10 --max_context_length=2000`):**
+  - **Hybrid (`--hybrid=True`, Round 1):**
+    - **Docs (`100` questions):** `Recall@1`: **63.0%** | `Recall@3`: **83.0%** | `Recall@5`: **89.0%** | `Recall@10`: **94.0%**
+    - **Code (`99` questions):** `Recall@1`: **58.6%** | `Recall@3`: **81.8%** | `Recall@5`: **84.8%** | `Recall@10`: **91.9%**
+  - **Lexical BM25 (Round 2 tuned):**
+    - **Docs (`100` questions):** `Recall@1`: **68.0%** | `Recall@3`: **84.0%** | `Recall@5`: **85.0%** | `Recall@10`: **90.0%**
+    - **Code (`99` questions):** `Recall@1`: **55.6%** | `Recall@3`: **69.7%** | `Recall@5`: **79.8%** | `Recall@10`: **84.8%**
+* **Private Dataset Recall (Round 2 evaluation):**
+  - **Docs (`100` questions):** `Recall@1`: **61.0%** | `Recall@3`: **77.0%** | `Recall@5`: **84.0%** ($\ge 0.80$ PASS) | `Recall@10`: **89.0%**
+  - **Code (`100` questions):** `Recall@1`: **51.0%** | `Recall@3`: **69.0%** | `Recall@5`: **75.0%** ($\ge 0.50$ PASS) | `Recall@10`: **78.0%**
 
 ### Answer Generation Methods
 
-* **Context Assembly (`src/generation/prompts.py`):** Packs top retrieved spans up to the configured character budget with file path and span metadata so answers stay grounded in retrieved evidence.
-* **Multi-Tier Cascade & Local Fallback (`src/generation/generator.py`, `src/generation/registry.py`):** Cascades across `gemini-3.8-flash` $\rightarrow$ `gemini-3.6-flash` $\rightarrow$ `gemini-3.5-flash-lite` when `GEMINI_API_KEY` is configured, automatically falling back to offline `Qwen/Qwen3-0.6B` on API failure or when `--model=local` is passed, with `--verbose` diagnostics for inspecting model tier selection and retrieved sources.
+* **Context Assembly (`src/generation/prompts.py`):** Packs top retrieved spans up to `max_context_chars` (`4000` in `config.json`), skipping missing, binary, or out-of-range ("ghost-edit") files cleanly.
+* **Multi-Tier Cascade & Local Fallback (`src/generation/generator.py`, `src/generation/registry.py`):** Cascades across `gemini-3.8-flash` $\rightarrow$ `gemini-3.6-flash` $\rightarrow$ `gemini-3.5-flash-lite` when `GEMINI_API_KEY` is configured, automatically falling back to offline `Qwen/Qwen3-0.6B` on API failure or `--model=local`. Uses `max_new_tokens=1024`, strips `<think>...</think>` blocks when `verbose=False`, and emits a clear warning/message if generation hits `max_new_tokens` before closing `</think>` rather than leaking raw reasoning.
 
 ### Web UI Features, Responsiveness & UX Enhancements
 
-* **Interactive Query & Inspection Interface (`src/api/server.py`):** Provides browser-accessible search and grounded QA alongside OpenAPI/Swagger endpoints (`[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)`).
-* **Responsive Feedback & Source Traceability:** Displays active generation model tier, synthesized answer text, and ranked source spans (`file_path` and character ranges) with clear loading/error states without blocking CLI workflows.
+* **Interactive Query & Inspection Interface (`src/api/server.py`, `src/api/static/index.html`):** Provides browser-accessible search and grounded QA alongside OpenAPI/Swagger endpoints ([http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)).
+* **Responsive Feedback & Guards:** Displays active generation model tier, synthesized answer text, ranked source spans (`file_path` and character ranges), and local query history, while validating `k >= 1` on both the client and Pydantic/FastAPI server.
 
 ### Design Decisions
 
 * **Rerank-First Hybrid Blending Over Parallel RRF:** Retained normalized score blending (`0.75` lexical / `0.25` semantic) over top-50 BM25 candidates after testing showed RRF underperformed on this corpus.
-
-
 * **Cross-Encoder Disabled by Default:** Kept `--rerank=False` by default after benchmarking `ms-marco-MiniLM-L-6-v2` showed a `12.2%` drop in Code `Recall@1` (`55.6%` $\rightarrow$ `43.4%`) and ~5 minutes of CPU runtime per dataset.
-
-`Hybrid_method` is only active when `hybrid` retrieval is enabled (`hybrid=True` via CLI/API/config) and a semantic vector index (vector_embeddings.npy + vector_metadata.json) is present.
-
-It is read from ConfigManager (config.py) and passed as `method=hybrid_method` into search_hybrid() (hybrid.py) during searching.
-
-`"blend"` (default): Fetches max(k * 5, 50) BM25 candidates, scores those candidates with cosine similarity, min-max normalizes both, and blends them with lexical_weight / semantic_weight.
-
-`"rrf"`: Runs vector_index.search (query, embedder, k=pool_k) independently and fuses the lexical and semantic rankings using reciprocal_rank_fusion().
-
-*How to Test `"blend"` vs. `"rrf"`*
-
-1. **Make sure a semantic vector index exists** (already present in `data/processed/` for `test_repo`, or build one with `--semantic=True`):
-   ```bash
-   uv run python -m src index --semantic=True
-   ```
-2. **Test `"blend"`** (current `config.json` setting):
-   ```bash
-   uv run python -m src search "print" --k=5 --hybrid=True
-   ```
-3. **Test `"rrf"`** by temporarily setting `"hybrid_method": "rrf"` in `config.json` (or passing a separate `--config_path=config_rrf.json` without editing `config.json`):
-   ```bash
-   uv run python -m src --config_path=config_rrf.json search "print" --k=5 --hybrid=True
-   ```
-   *(Because `hybrid_method` is part of the `QueryCache` key, switching between `"blend"` and `"rrf"` will compute and cache each method's scores independently—you will see RRF scores around `0.01–0.02` vs. blended scores in `0.0–1.0`.)*
-
-4. **Test invalid `hybrid_method` fallback** (e.g., `"hybrid_method": "invalid"` in a test config):
-   `ConfigManager` prints `Warning: 'hybrid_method' must be 'blend' or 'rrf'. Using default.` and falls back to `"blend"`.
-
-5. **Standalone RRF unit smoke test:**
-   ```bash
-   uv run python -m src.retrieval.hybrid
-   ```
-
-* **Moderate Length Normalization (`bm25_b = 0.45`):** Lowered `b` from `0.75` to `0.45` to prevent short stub chunks from outranking detailed documentation spans under `--max_context_length=2000`.
-
-
-* **Externalized Defaults (`config.json`):** Centralized chunking, BM25, vector model, and top-$k$ defaults with defensive clamping and fallbacks.
+* **Length Normalization (`bm25_b = 0.65`):** Raised `b` from `0.45` to `0.65` in Round 2 so short, targeted CLI/hardware doc pages (`docs/cli/serve.md`, `tpu.md`) compete effectively against 2,000-character `.py` and `README.md` chunks.
+* **Lazy Imports & Pre-Warmed Pickle Cache:** Deferred `torch`/`transformers` imports and wrote `bm25_index.pkl` + compact `bm25_index.json` during `index` to eliminate cold-start stalls during `search` and `search_dataset`.
+* **Early Abort on `k <= 0`:** `_validate_k` (CLI), `run_search_dataset` (batch), and `RAGService._run_retrieval` / Pydantic `ge=1` (API/Web UI) warn and abort immediately when `k <= 0` without launching retrieval or loading model weights.
 
 ### Challenges Faced
 
 * **Semantic Score Compression:** Raw `all-MiniLM-L6-v2` cosine similarities clustered tightly across top candidates (~15x narrower spread than min-max normalized BM25), reducing vector influence until pool-level min-max normalization was added.
-
-
-* **Stemming & Hyphenation Mismatches:** Suffix stripping without consonant collapsing turned `"embedding"` into `"embedd"` (missing `LLM.embed()`), and hyphen splitting separated `"GPT-2"` from `"gpt2"` (`GPT2LMHeadModel`) until joined tokens were added.
-
-
-* **Sibling-File & Test-Suite Collisions:** Files like `expert_parallel_deployment.md` and `tests/` files competed with target docs (`data_parallel_deployment.md`), resolved via test downweighting, unique query-term coverage, and IDF-weighted squared stem precision.
-
-
-* **2,000-Character Context Truncation in `moulinette`:** Long rank-1/rank-2 chunks consumed the 2,000-character evaluation budget before lower-ranked truth spans were counted, explaining the 2-point gap between raw top-5 (`91.0%`) and `moulinette` `Recall@5` (`89.0%`).
+* **Stemming & Hyphenation Mismatches:** Suffix stripping without consonant collapsing turned `"embedding"` into `"embedd"` (missing `LLM.embed()`), single-pass stemming left `"embeddings"` unequal to `"embed"`, and hyphen splitting separated `"GPT-2"` from `"gpt2"` (`GPT2LMHeadModel`) until plural-before-suffix and joined tokens were added.
+* **False Code-Identifier Detection & Directory-Path Misses:** Proper nouns like `"vLLM"`, `"HuggingFace"`, and `"Qwen2.5-Omni"` initially triggered `_has_code_identifier()`, disabling docs boosting on natural-language questions. Meanwhile, ultra-short docs (`docs/cli/bench/latency.md`, `tpu.md`) relied on directory-path tokens and `.rst` heading merging to surface in top-5.
+* **Cold-Start & Per-Query Caching Bottlenecks:** Importing `torch`/`transformers` unconditionally, indenting `bm25_index.json` with `indent=4`, and creating `path_token_cache` inside `search_bm25` instead of on `BM25Index` slowed batch runs until fixed in Round 2.
+* **Qwen3 `<think>` Budget Exhaustion:** `max_new_tokens=256` caused Qwen3-0.6B to exhaust its token budget inside `<think>`, leaving `</think>` unclosed and leaking raw reasoning; raising `max_new_tokens` to `1024`, `max_context_chars` to `4000`, and guarding unclosed `<think>` resolved this.
+* **`k=0` Fallback Loading Weights:** `_validate_positive_int` previously fell back to `default_top_k=5` when `--k 0` was passed to `answer`, triggering retrieval and LLM weight loading; replaced with `_validate_k` to warn and abort immediately.
 
 ### Example Usage
 
@@ -639,56 +508,10 @@ uv run python -m src search_dataset \
 
 # 4. Launch local HTTP server & Web UI
 uv run python -m src serve --host=127.0.0.1 --port=8000
-
 ```
 
 ### What Could Be Improved
 
-* **True Multi-Language Search & Retrieval:** Current tokenization and stemming (`_get_stopwords`, `_light_stem`, `_collapse_double_consonant`, and English-oriented expansion terms) are tuned for English alongside basic Unicode diacritic folding. Supporting additional languages requires language-specific stopword lists, morphological stemmers/lemmatizers, script/compound handling, and per-language normalization rules tailored to each target language.
-
-
-### Recall Performance Optimization
-
-* **Failure-Mode Diagnostics (`data/output/scripts/analyze_misses.py`):**
-* Joined `AnsweredQuestions` ground truth with `StudentSearchResults` by `question_id` at $k=5$ using file-path and character-span overlap.
-* Isolated four root causes: intra-file chunk ranking, sibling-filename lexical collisions, unit-test/code TF dominance over Markdown, and tokenizer/cosine scaling mismatches.
-
-
-* **Syntax-Aware Chunking & Metadata Field Boosting (`src/indexing/chunking.py`, `src/indexing/indexer.py`):**
-* Split Markdown on fence-safe `#`/`##`/`###` boundaries and Python on `class`/`def`/`async def` boundaries (`max_chunk_size=2000`, `overlap=200`).
-* Prepended `File:` and `Section:` heading breadcrumbs (doubled for `.md`/`.rst`) and `Symbol:` signatures for `.py` to apply BM25F-style field weighting.
-
-
-* **Code-Aware Tokenization & Stemming Fixes (`src/indexing/tokenizer.py`):**
-* Preserved verbatim `snake_case`/`camelCase` identifiers alongside split sub-tokens, `NFKD` diacritic folding, and English stopword filtering.
-* Added trailing double-consonant collapsing (`_collapse_double_consonant`) after `-ing`/`-ed` stripping so `"embedding"` stems to `"embed"` instead of `"embedd"` (matching `LLM.embed()`).
-* Added regex joining (`\b([A-Za-z]{2,})-(\d+)\b`) to emit `gpt2` from `"GPT-2"`, aligning prose queries with identifiers like `GPT2LMHeadModel`.
-
-
-* **BM25 Coverage, Test Penalty & IDF Stem Precision (`src/retrieval/search.py`):**
-* Added unique query-term coverage multiplier (`1.0 + 0.30 * coverage`) to prioritize chunks matching distinct query terms over single-term repetition.
-* Applied soft downweight (`0.65x`) to `/tests/` and `tests/` paths unless `"test"`/`"tests"` appears in the query, preventing unit tests from crowding out docs and source files.
-* Added IDF-weighted, precision-squared filename-stem boost (`1.0 + 0.20 * min(idf_weight, 2.5) * (stem_precision ** 2)`) to resolve sibling collisions (e.g., `data_parallel_deployment.md` over `expert_parallel_deployment.md`).
-
-
-* **Rerank-First Hybrid Fusion & Cosine Normalization (`src/retrieval/hybrid.py`):**
-* Retained rerank-first candidate pooling (`pool_k = max(k * 5, 50)`) with `0.75` lexical / `0.25` semantic linear blending over parallel RRF after empirical RRF regression testing.
-* Min-max normalized `all-MiniLM-L6-v2` cosine similarities across the top-50 candidate pool (`(cos_val - min_cos) / cos_span`) to match the `[0, 1]` BM25 range and eliminate ~15x semantic compression.
-* Removed per-file rank decay (`0.93 ** seen`) after confirming it penalized valid multi-chunk hits inside long documentation files.
-
-
-* **BM25 Length Normalization Tuning (`config.json`):**
-* Benchmarked `bm25_b` at `0.75`, `0.60`, and `0.45`; locked `"bm25_b": 0.45` to prevent short stub chunks from outranking detailed documentation sections under `moulinette`'s `--max_context_length=2000` budget.
-
-
-* **Cross-Encoder Ablation (`src/retrieval/reranker.py`):**
-* Benchmarked `cross-encoder/ms-marco-MiniLM-L-6-v2` (`--rerank=True`) and disabled it by default (`--rerank=False`) after it reduced Code `Recall@1` by 12.2% (`55.6%` $\rightarrow$ `43.4%`) and added ~5 min CPU latency per dataset.
-
-
-* **Final Recall Performance (`moulinette-ubuntu`, `--k=10 --max_context_length=2000`, `--hybrid=True`):**
-
-
-* **Docs (`100` questions):** `Recall@1`: **63.0%** | `Recall@3`: **83.0%** | `Recall@5`: **89.0%** (91.0% raw top-5 before 2,000-char context truncation) | `Recall@10`: **94.0%** (up from 89.0%).
-
-
-* **Code (`99` questions):** `Recall@1`: **58.6%** (up from 55.6%) | `Recall@3`: **81.8%** (up from 72.7%) | `Recall@5`: **84.8%** (up from 78.8%) | `Recall@10`: **91.9%** (up from 88.9%).
+* **AST-Based Python Chunking (Abstract Syntax Tree):** Replace regex `class`/`def` splitting with Python `ast` parsing so nested methods, decorators, and docstrings stay cleanly grouped.
+* **True Multi-Language Search & Retrieval:** Current stopwords and `_light_stem` rules are tuned for English alongside `NFKD` diacritic folding; supporting other languages would require language-specific stopword lists and stemmers/lemmatizers.
+* **Automated Test Suite (`pytest`):** Add unit and regression tests for tokenizer edge cases, `k <= 0` guards, cache invalidation, and recall thresholds.
