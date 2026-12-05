@@ -1,23 +1,10 @@
 """
 LLM initialization and response generation engine.
-    Retrieves HF_HOME path from os.environ and prints it out for validation.
-    Sets pipeline object API: task type, model, mapping, precision settings.
-        This instantiates pipline and loads chosen LLM model to preset path.
-    Formats a query + context into a prompt.
-    Asks LLM to generate answer.
-    Prints the final answer.
-    Edge cases:
-    "Depleted Token Budget due to Chain-of-Thought Leakage"
-        LLM hallucinated in loops, ran out of tokens, cut off answer.
-        Fix:
-            Increase max_new_token to 512, allowing sufficient reasoning.
-            Remove <think></think> tags by regex
-    "Chatting fillers" e.g. "Based on ....", do ...."
-        Fix: Extremely precise instructions.
 """
 
 import os
 import re
+import sys
 from typing import Any
 from transformers import pipeline
 
@@ -89,12 +76,31 @@ class LocalGenerator:
             return raw_output.strip()
 
         # Option for clean final answer only.
-        # Strip off <think> block for strict output
-        cleaned_output = re.sub(
-            r"<think>.*?</think>\n*", "", raw_output, flags=re.DOTALL
-        )
+        # If <think> was opened without a closing </think>, reasoning was
+        # truncated by max_new_tokens and no final answer was produced.
+        if "<think>" in raw_output and "</think>" not in raw_output:
+            cleaned_output = ""
+        else:
+            # Strip off <think> block for strict output
+            cleaned_output = re.sub(
+                r"<think>.*?</think>\n*", "", raw_output, flags=re.DOTALL
+            ).strip()
 
-        return cleaned_output.strip()
+        if not cleaned_output:
+            print(
+                f"Warning: Generation reached max_new_tokens "
+                f"({self.max_new_tokens}) before producing a final answer. "
+                "Increase 'max_new_tokens' in config.json or try a "
+                "different model.",
+                file=sys.stderr,
+            )
+            return (
+                "Unable to complete the answer within the output token limit "
+                f"(max_new_tokens={self.max_new_tokens}). Please increase "
+                "'max_new_tokens' in config.json or try a different model."
+            )
+
+        return cleaned_output
         # return raw_output
 
 

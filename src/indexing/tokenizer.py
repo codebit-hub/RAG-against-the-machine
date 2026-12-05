@@ -4,6 +4,7 @@ Performs code-aware tokenizing of input chunks
 Takes str, returns list of tokens foo.bar/baz -> ['foo', 'bar', 'baz']
 """
 
+from functools import lru_cache
 import regex as re
 import unicodedata
 
@@ -19,27 +20,26 @@ def normalize_for_search(s: str) -> str:
     return s.casefold()
 
 
-# FIX: Precompute stopwords once at module import instead of per call.
-_STOPWORDS: frozenset[str] = frozenset(
-    {
-        "a", "about", "all", "also", "an", "and", "any", "are", "as",
-        "at", "be", "been", "being", "but", "by", "can", "could", "did",
-        "do", "does", "each", "for", "from", "had", "has", "have",
-        "here", "how", "if", "in", "into", "is", "it", "its", "just",
-        "may", "might", "more", "most", "must", "no", "not", "of", "on",
-        "only", "or", "other", "our", "own", "same", "should", "so",
-        "some", "such", "than", "that", "the", "their", "then", "there",
-        "these", "they", "this", "those", "to", "too", "very", "was",
-        "we", "were", "what", "when", "where", "which", "who", "why",
-        "will", "with", "would", "you", "your",
-    }
-)
-
-
+# Least Recently Used (lru) decorator
+# stores in RAM newest cached function results.
+@lru_cache(maxsize=1)
 def _get_stopwords() -> frozenset[str]:
     """Return common English filler words to filter from search terms."""
 
-    return _STOPWORDS
+    return frozenset(
+        {
+            "a", "about", "all", "also", "an", "and", "any", "are", "as",
+            "at", "be", "been", "being", "but", "by", "can", "could", "did",
+            "do", "does", "each", "for", "from", "had", "has", "have",
+            "here", "how", "if", "in", "into", "is", "it", "its", "just",
+            "may", "might", "more", "most", "must", "no", "not", "of", "on",
+            "only", "or", "other", "our", "own", "same", "should", "so",
+            "some", "such", "than", "that", "the", "their", "then", "there",
+            "these", "they", "this", "those", "to", "too", "very", "was",
+            "we", "were", "what", "when", "where", "which", "who", "why",
+            "will", "with", "would", "you", "your",
+        }
+    )
 
 
 def _collapse_double_consonant(stem: str) -> str:
@@ -91,7 +91,7 @@ def tokenize(text: str) -> list[str]:
     # Round 1: Normalize, light_stem words as blocks
     # Replaces not words or ' with space, splits up
     blocks: list[str] = re.sub(r"[^\w']", " ", text).split()
-    stopwords: frozenset[str] = _STOPWORDS
+    stopwords: frozenset[str] = _get_stopwords()
     tokens: list[str] = []
 
     for block in blocks:

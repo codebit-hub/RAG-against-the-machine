@@ -44,15 +44,15 @@
     // model_id: connected LLMs
     // embed_model_name: bi-encoder for semantic 384-D vectors (cosine score)
     // max_context_chars prevents hitting token limits (approx 12000)
-    // max_new_tokens ensures CoT blocks aren't truncated (e.g., 512)
+    // max_new_tokens ensures CoT blocks aren't truncated (e.g., 256/512/1024)
     // temperature controls randomness (0.0 to 1.0)
     // memory mapping (CPU/VCPU/auto): only auto
     // dtype (precision): only auto
     "default_model": "local",
     "model_id": "Qwen/Qwen3-0.6B",
     "embed_model_name": "sentence-transformers/all-MiniLM-L6-v2",
-    "max_context_chars": 3000,
-    "max_new_tokens": 256,
+    "max_context_chars": 4000,
+    "max_new_tokens": 1024,
     "temperature": 0.1,
     "device_map": "auto",
     "dtype": "auto"

@@ -10,19 +10,17 @@ from src.indexing.tokenizer import tokenize
 from src.indexing.idf import BM25Index, IndexCorruptionError
 from src.indexing.indexer import build_index
 
-# Cache tokenized filename stem and directory tokens per file_path
-# to avoid re-running regex/unicode tokenization inside the per-hit loop.
-_PATH_TOKEN_CACHE: dict[str, tuple[frozenset[str], frozenset[str]]] = {}
-
 
 def _get_path_tokens(
     file_path: str,
+    cache: dict[str, tuple[frozenset[str], frozenset[str]]] | None = None,
 ) -> tuple[frozenset[str], frozenset[str]]:
     """Return cached (stem_tokens, dir_tokens) for a corpus file_path."""
 
-    cached = _PATH_TOKEN_CACHE.get(file_path)
-    if cached is not None:
-        return cached
+    if cache is not None:
+        cached = cache.get(file_path)
+        if cached is not None:
+            return cached
 
     p = Path(file_path)
     stem_tokens = frozenset(tokenize(p.stem))
@@ -33,24 +31,24 @@ def _get_path_tokens(
     ]
     dir_tokens = frozenset(tokenize(" ".join(dir_parts)))
     result = (stem_tokens, dir_tokens)
-    _PATH_TOKEN_CACHE[file_path] = result
+    if cache is not None:
+        cache[file_path] = result
     return result
-
-
-# Brand/model proper nouns that should not trigger code-query mode.
-_NON_CODE_PROPER_NOUNS: frozenset[str] = frozenset(
-    {
-        "vllm", "huggingface", "openai", "pytorch", "tensorflow",
-        "fastapi", "pydantic", "github", "buildkite", "cmake",
-        "cmakelists", "rocm", "cuda", "triton", "flashinfer",
-        "deepspeed", "megatron", "qwen", "llama", "mistral",
-        "gemma", "deepseek", "bitblas", "marlin",
-    }
-)
 
 
 def _has_code_identifier(query: str) -> bool:
     """Return True if query contains genuine code-style identifiers."""
+
+    # Brand/model proper nouns that should not trigger code-query mode.
+    non_code_proper_nouns: frozenset[str] = frozenset(
+        {
+            "vllm", "huggingface", "openai", "pytorch", "tensorflow",
+            "fastapi", "pydantic", "github", "buildkite", "cmake",
+            "cmakelists", "rocm", "cuda", "triton", "flashinfer",
+            "deepspeed", "megatron", "qwen", "llama", "mistral",
+            "gemma", "deepseek", "bitblas", "marlin",
+        }
+    )
 
     # Ignore brand/model names like 'vLLM', 'HuggingFace', and
     # hyphenated model names like 'Qwen2.5-Omni' so NL docs queries
@@ -63,7 +61,7 @@ def _has_code_identifier(query: str) -> bool:
             return True
         if (
             "-" not in cleaned
-            and cleaned.lower() not in _NON_CODE_PROPER_NOUNS
+            and cleaned.lower() not in non_code_proper_nouns
             and any(c.isupper() for c in cleaned[1:])
             and any(c.islower() for c in cleaned)
         ):
@@ -154,7 +152,11 @@ def search_bm25(
     # 0.000001 prevents idf becoming negative or zero; used later in division
     safe_max_idf = max(max_q_idf, 1e-6)
 
-    # Processes every chunk that matched at least one query term.
+    # FIX4: Lazily attach per-index path token cache (no globals).
+    path_token_cache = getattr(index, "path_token_cache", None)
+    if path_token_cache is None:
+        path_token_cache = {}
+        setattr(index, "path_token_cache", path_token_cache)
 
     for chunk_id in list(scores.keys()):
         # checks matching number of query terms and
@@ -195,7 +197,7 @@ def search_bm25(
                 scores[chunk_id] *= 0.85
 
         # FIX: Use cached stem and directory-path tokens per file_path.
-        stem_tokens, dir_tokens = _get_path_tokens(file_path)
+        stem_tokens, dir_tokens = _get_path_tokens(file_path, path_token_cache)
 
         # & - intersection operator returns match in both sets
         matched_stem = query_token_set & stem_tokens

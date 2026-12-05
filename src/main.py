@@ -4,44 +4,6 @@ Enhanced by externalized config.json default parameterization.
 Exposes index, search, search_dataset, answer, and answer_dataset.
 Handles edge cases gracefully without exposing Python tracebacks.
 Handles degenerate inputs and I/O errors gracefully without tracebacks.
-    Python Fire CLI
-        Main initiates Fire_CLI class via Python Fire CLI.
-            Fire_CLI launches ConfigManager() and processes config.json,
-            providing sanitized default input and output paths.
-        _warn() is used for outputing errors and warnings via sys.stderr.
-        _resolve_path() sanitize CLI path args and expands user home dir.
-        _validate_query() rejects None or blank queries before searching.
-        _validate_positive_int() ensures CLI integer args are valid.
-        _load_index_safely() loads BM25 index and catches all bugs.
-        _validate_dir() verifies directory exists without OS path error."
-        index() ingests data/raw/ and builds BM25 index.
-            Validates paths, chunk_size and overlap.
-            Instantiates BM25Index()
-            Loads each corpus file into memory.
-            Uses tqdm for in-progress status display.
-            For each file:
-                It reads its content as text.
-                Chunks that text with syntax-aware chunker.
-                Creates chunk_ids.
-                Adds each chunk to index for generating IDF.
-                Builds IDF index.
-                Saves IDF index as .json to designated processed directory.
-        search() performs retrieval and returns top-k sources
-            for a single query.
-            Validates whether the query is empty.
-            Loads IDF index from saved persistent .json file.
-            Validates the contents of the query for tokanizing.
-            Tokanizes the query and uses it to perform a search.
-            Prints out search results.
-        answer() - answers a single query based on retrieved search results.
-            Validates query.
-            Generates index from saved, persistent IDF index .json.
-            Tokanizes query.
-            Performs search in corpus for context.
-            Builds context strings.
-            Instantiates LocalGenerator() to communicate with LLM.
-            Sends the prompt and context to LLM for asnswering.
-            Outputs the final, concise answer.
 """
 
 import json

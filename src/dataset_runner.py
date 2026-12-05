@@ -24,7 +24,7 @@ from src.indexing.idf import BM25Index
 from src.retrieval.search import search_bm25
 from src.generation.prompts import build_context_string
 
-# FIX: Defer torch/transformers-backed imports to TYPE_CHECKING so
+# Defer torch/transformers-backed imports to TYPE_CHECKING so
 # search_dataset in mandatory BM25-only mode avoids ML cold-start overhead.
 if TYPE_CHECKING:
     from src.indexing.vector_index import SemanticEmbedder, VectorIndex

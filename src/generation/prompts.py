@@ -1,26 +1,6 @@
 """
 Context Builder and System Prompt Formatter.
-It fetches the raw text and joins it with the main prompt.
-    def build_context_string()
-        Gets from chunk's metadata, the file name and builds abs path
-        Reads the chunk's source text
-        Builds and returns context_blocks: \\nchunk's file_path and text
-    def format_rag_prompt()
-        Get's user question and system context.
-        Joins hardcoded system instructions with retrieved context.
-        Formats: role: system + sys + context, role: user + question
-Checks:
-    Missing source file in corpus and ignores it from injection into prompt.
-    "Ghost edit": index outdated. The source file was modified: out of range.
-        Fix: skip stripped() and empty source files.
-    "Token Exhaustion: Context Window Overflow": context exceeds
-        LLM's max context range. This prompt will be rejected with error.
-        Fix: impose 12000 char max context range.
-    "Encoding Mutation": corrupted source file, e.g. txt > binary.
-        Fix: Skip unreadable file.
-    "Complete Context Collapse": fully corrupted search return - Ghost Edits.
-        Fix: Use safe fallback string to prevent hallucination.
-    """
+"""
 
 import sys
 from pathlib import Path

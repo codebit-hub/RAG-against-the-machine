@@ -2,6 +2,7 @@
 Hybrid retrieval combining BM25 lexical search and dense vector search
 via rerank-first hybrid retrieval.
 """
+
 import numpy as np
 from src.indexing.idf import BM25Index
 from src.indexing.vector_index import SemanticEmbedder, VectorIndex

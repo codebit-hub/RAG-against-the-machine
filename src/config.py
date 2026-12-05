@@ -2,14 +2,6 @@
 Central Configuration module for the RAG pipeline.
 Loads, parses, and validates settings from config.json.
 Enforces safe fallbacks for missing or invalid values.
-    Loads content from config.json.
-    Strips each line, ignores comments and appends line to raw_lines.
-    Joins all loaded lines into a joined str.
-    Sanitizes this joined str and removes duplicates.
-    Checks if joined str is a valid dict and applies values to _config dict.
-    Checks and apply float values where needed.
-    Reinitalizes _config with _defaults
-    Checks ints, floats, str values.
 """
 
 import json

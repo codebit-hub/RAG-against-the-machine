@@ -175,7 +175,7 @@ def _build_chunks(
     return chunks
 
 
-def _get_md_sections(text: str, max_size: int) -> list[tuple[int, int]]:
+def _get_md_sections(text: str) -> list[tuple[int, int]]:
     """Split Markdown into heading-bounded ranges, ignoring code fences."""
 
     # Splits by # ## "# Title\n" "```py\n" "# Not a hdr\n" "```\n"
@@ -241,7 +241,7 @@ def chunk_markdown(
 
     chunks: list[tuple[int, int]] = []
 
-    for sec_start, sec_end in _get_md_sections(text, max_size):
+    for sec_start, sec_end in _get_md_sections(text):
         if sec_end - sec_start <= max_size:
             chunks.append((sec_start, sec_end - 1))
         else:

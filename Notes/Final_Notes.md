@@ -140,9 +140,22 @@ Several missed truths are tiny Markdown pages where the relevant terms are in th
 
 - Because **`"vLLM"`** starts with lowercase `v` followed by uppercase `LLM` (and similarly `"HuggingFace"`, `"Qwen2.5-Omni"`), `_has_code_identifier()` returns **`True` for almost every single docs question**. That sets `is_nl_query = False` and completely disables the `docs/` boost (`1.18x`) and `.buildkite/`/`examples/` penalties!
 
-
 - A `1.18x` boost on `docs/` is often overcome by 2–3× higher raw BM25 term frequency in `.py` files. On NL queries (`is_nl_query=True`), increase the `docs/` / `.md` boost (e.g., `1.40x–1.50x`) and mildly attenuate implementation `.py` files (e.g., `0.80x` for `vllm/` `.py` when no code identifier is present).
 
+- These runs are caused by output token budget exhaustion (max_new_tokens) combined with Qwen3's <think> block and a regex edge case—not an input context window overflow.
+Qwen/Qwen3-0.6B emits a <think>...</think> reasoning block by default before writing its final answer. In Runs 1 and 3, the model spent all 256 generated tokens inside <think> and hit the generation limit before ever reaching </think> or the final answer.
+
+- Because generation was truncated at 256 tokens before </think> was emitted, the regex did not match, so the entire unclosed <think>... block leaked through even with verbose=False.
+
+- In Run 2 (--verbose=False), sampling happened to produce a shorter <think> block that closed before 256 tokens, so the regex stripped it—leaving only the first few tokens of the actual answer (To configure the OpenAI server for vLLM, use) before hitting the 256-token cap.
+
+- Even though --k 10 retrieved 10 chunks, config.json sets "max_context_chars": 3000.
+In build_context_from_sources, chunks are added sequentially until current_char_count + len(block) > max_context_chars, then the loop breaks.
+Chunk [1] (0-1952, ~2,000 chars with header) + Chunk [2] (8079-9262, ~1,184 chars) exceeded 3000 chars, so chunks [2]–[10] were dropped. Thus the input prompt was small (~2,000 chars), confirming there was no input context-window overflow.
+
+- Previously, _PATH_TOKEN_CACHE persisted across all 100 queries in run_search_dataset (both docs and code).
+Moving path_token_cache inside search_bm25 created a brand-new empty dict on every query.
+Because run_search_dataset calls search_bm25 100 times per dataset and each query scores thousands of chunks, tokenize(p.stem) and tokenize(" ".join(dir_parts)) (regex + Unicode NFKD normalization + stemming) were re-executed from scratch 200 times instead of once per unique file path.
 
 
 ### Fixes
@@ -173,9 +186,29 @@ Several missed truths are tiny Markdown pages where the relevant terms are in th
 
 - For NL queries, ensure **source-type balance** in `top_k` (e.g., when returning `top_k=5`, guarantee that if `docs/`/`.md` chunks appear in the top-20 pool, at least 2–3 of the top-5 slots go to docs rather than letting 5 `.py` chunks fill the entire window). Code-identifier queries still get pure unrestricted ranking, keeping Code Recall@5 well above 50%.
 
-
 - `bm25_b` is currently `0.45`. Raising it to `0.65–0.75` increases length normalization, helping short doc pages (`docs/cli/serve.md`, `chat.md`, `run-batch.md`, `latency.md`, `tpu.md`) compete against long 2000-character `.py` and `README.md` chunks.
 
+Fixes:
+- Increase max_new_tokens in config.json (e.g., to 512 or 1024) so Qwen3 has room to finish <think> and write the full answer.
+
+- Increase max_context_chars in config.json (e.g., toward 8000–12000, as noted in its comment) if you want --k 10 to actually include more than 1–2 chunks.
+
+- If <think> is present without a closing </think>, or if stripping <think>...</think> leaves no final answer:
+It prints a warning to sys.stderr noting that generation reached max_new_tokens before producing a final answer, and advises increasing max_new_tokens in config.json or trying a different model.
+It returns a clear message (Unable to complete the answer within the output token limit (max_new_tokens=...). Please increase 'max_new_tokens' in config.json or try a different model.) instead of leaking raw <think> reasoning.
+verbose=True continues to return the full raw output for debugging.
+
+- If Qwen/Qwen3-0.6B is still slow or burns too many tokens inside <think> with k=10:
+Disable Qwen3 thinking mode when verbose=False (or globally for the 0.6B local model) via Qwen3's chat template option (enable_thinking=False when formatting the prompt with the tokenizer), which eliminates <think> overhead entirely and makes 256–512 max_new_tokens plenty fast and reliable.
+Or, if a GEMINI_API_KEY is available during evaluation, pass --model gemini-3.8-flash (which already uses ThinkingLevel.LOW in gemini_generator.py).
+
+The answer response time increased by two or three fold, accordingly. However, the anwser itself if final and complete, which is great.
+
+- Per-Instance Caching on BM25Index (No Global Variables)
+idf.py: Added self.path_token_cache: dict[str, tuple[frozenset[str], frozenset[str]]] = {} to BM25Index.__init__.
+It is not written to bm25_index.json (so IndexSchema and JSON serialization are unchanged), and it is naturally scoped to the BM25Index instance (no global state).
+
+- Updated search_bm25 to reuse index.path_token_cache (with a getattr fallback in case an older .pkl cache is loaded), so all queries sharing the same BM25Index reuse tokenized file paths across the entire dataset run and across warm HTTP requests.
 
 
 
@@ -347,7 +380,8 @@ Stores L2-normalized float32 embeddings (.npy) alongside chunk IDs (.json).
         - Returns vector index
 
 
-### Search
+### Retrieval
+#### Search
 BM25 search execution and ranking engine.
 
     Receives query and index.
@@ -369,59 +403,162 @@ BM25 search execution and ranking engine.
     k1 and b values validation
     Index loading failers
 
+#### Hybrid
+Hybrid retrieval combining BM25 lexical search and dense vector search
+via rerank-first hybrid retrieval.
 
 
-
-
-
-
-
-
-
-
-
-
-### Retrieval
-
-* **Tokenization & Normalization:** Applies `NFKD` diacritic folding and case-folding, filters English stopwords, preserves verbatim `snake_case`/`camelCase` identifiers alongside split sub-tokens and acronym splits, collapses doubled trailing consonants after `-ing`/`-ed` stripping (`embedding` -> `embed`), and joins hyphenated letter-number tokens (`GPT-2` -> `gpt2`).
-
-
-* **BM25 Lexical Scoring:** Computes saturated TF/IDF scores with `bm25_b = 0.45`, applies a unique query-term coverage multiplier (`1.0 + 0.30 * coverage`), downweights `tests/` paths by `0.65x` unless `"test"`/`"tests"` is queried, and applies an IDF-weighted, precision-squared filename-stem boost (`1.0 + 0.20 * min(idf_weight, 2.5) * (stem_precision ** 2)`).
-
-
-* **Rerank-First Hybrid Search:** Fetches a `pool_k = max(k * 5, 50)` BM25 candidate pool, min-max normalizes both BM25 scores and `all-MiniLM-L6-v2` cosine similarities across the pool, and blends them (`0.75 * norm_bm25 + 0.25 * norm_cos`); keeps `ms-marco-MiniLM-L-6-v2` cross-encoder reranking optional (`--rerank=False` by default).
+#### Ryranker
+Cross-encoder reranker for second-stage retrieval refinement.
+Scores (query, chunk) pairs jointly using a lightweight MiniLM model.
 
 
 ### Answer Generation
 
-* **Context Assembly:** Packs top retrieved spans up to the configured character budget with file path and span metadata so answers stay grounded in retrieved evidence.
-
-* **Multi-Tier Cascade & Local Fallback :** Cascades across `gemini-3.8-flash` -> `gemini-3.6-flash` -> `gemini-3.5-flash-lite` when `GEMINI_API_KEY` is configured, automatically falling back to offline `Qwen/Qwen3-0.6B` on API failure or when `--model=local` is passed, with `--verbose` diagnostics for inspecting model tier selection and retrieved sources.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+#### Prompts
+It fetches the raw text and joins it with the main prompt.
+    def build_context_string()
+        Gets from chunk's metadata, the file name and builds abs path
+        Reads the chunk's source text
+        Builds and returns context_blocks: \\nchunk's file_path and text
+    def format_rag_prompt()
+        Get's user question and system context.
+        Joins hardcoded system instructions with retrieved context.
+        Formats: role: system + sys + context, role: user + question
+Checks:
+    Missing source file in corpus and ignores it from injection into prompt.
+    "Ghost edit": index outdated. The source file was modified: out of range.
+        Fix: skip stripped() and empty source files.
+    "Token Exhaustion: Context Window Overflow": context exceeds
+        LLM's max context range. This prompt will be rejected with error.
+        Fix: impose 12000 char max context range.
+    "Encoding Mutation": corrupted source file, e.g. txt > binary.
+        Fix: Skip unreadable file.
+    "Complete Context Collapse": fully corrupted search return - Ghost Edits.
+        Fix: Use safe fallback string to prevent hallucination.
 
 
+max_context_chars limits the input prompt size (how many retrieved characters are sent to the model).
+
+max_new_tokens limits the output generation size (where Qwen3's <think>...</think> reasoning + final answer live).
+
+With default_max_chunk_size: 2000 in config.json, 10 retrieved chunks typically total 12,000–16,000 characters (~3,000–4,000 tokens), and at most ~20,500 characters if every chunk is full-length:
+
+max_context_chars: 12000–16000 (or 20000 if latency is acceptable on your hardware):
+
+20000 guarantees all 10 chunks fit even in the worst case, which is fine for 3 single-question runs if your machine is fast enough.
+
+However, for a small 0.6B model on CPU/low-VRAM, 12000–15000 is usually the sweet spot: it includes the top 7–10 chunks without slowing down prompt prefill or feeding noisy low-ranked tail chunks that cause longer <think> loops.
+
+max_new_tokens: 768–1024:
+
+1024 is a great choice. Unlike max_context_chars, increasing max_new_tokens does not slow down normal responses—generation stops as soon as the model emits its end-of-sequence token, and the extra headroom prevents <think> truncation on harder questions.
+
+#### Registry
+Pluggable LLM backend registry with tiered fallback support.
+Cascades across Gemini API tiers before falling back to the local LLM.
 
 
+#### Generator
+LLM initialization and response generation engine.
+    Retrieves HF_HOME path from os.environ and prints it out for validation.
+    Sets pipeline object API: task type, model, mapping, precision settings.
+        This instantiates pipline and loads chosen LLM model to preset path.
+    Formats a query + context into a prompt.
+    Asks LLM to generate answer.
+    Prints the final answer.
+    Edge cases:
+    "Depleted Token Budget due to Chain-of-Thought Leakage"
+        LLM hallucinated in loops, ran out of tokens, cut off answer.
+        Fix:
+            Increase max_new_token to 512, allowing sufficient reasoning.
+            Remove <think></think> tags by regex
+    "Chatting fillers" e.g. "Based on ....", do ...."
+        Extremely precise instructions.
 
+#### Gemini Generator
+Gemini API LLM backend for grounded RAG answer generation.
+Reads GEMINI_API_KEY from the environment using the google-genai SDK.
+
+
+#### Web API
+Local HTTP API and responsive web UI server for the RAG pipeline.
+Built with FastAPI and Uvicorn using a zero-global-state factory pattern.
+
+##### Static Web
+Index.html
+Local HTTP API and responsive web UI server for the RAG pipeline.
+Built with FastAPI and Uvicorn using a zero-global-state factory pattern.
+
+
+### Configuration Fallback
+`config.py` and `config.json`
+
+Central Configuration module for the RAG pipeline.
+Loads, parses, and validates settings from config.json.
+Enforces safe fallbacks for missing or invalid values.
+    Loads content from config.json.
+    Strips each line, ignores comments and appends line to raw_lines.
+    Joins all loaded lines into a joined str.
+    Sanitizes this joined str and removes duplicates.
+    Checks if joined str is a valid dict and applies values to _config dict.
+    Checks and apply float values where needed.
+    Reinitalizes _config with _defaults
+    Checks ints, floats, str values.
+
+
+### Main
+Master CLI Orchestrator for the RAG Pipeline.
+Enhanced by externalized config.json default parameterization.
+Exposes index, search, search_dataset, answer, and answer_dataset.
+Handles edge cases gracefully without exposing Python tracebacks.
+Handles degenerate inputs and I/O errors gracefully without tracebacks.
+    Python Fire CLI
+        Main initiates Fire_CLI class via Python Fire CLI.
+            Fire_CLI launches ConfigManager() and processes config.json,
+            providing sanitized default input and output paths.
+        _warn() is used for outputing errors and warnings via sys.stderr.
+        _resolve_path() sanitize CLI path args and expands user home dir.
+        _validate_query() rejects None or blank queries before searching.
+        _validate_positive_int() ensures CLI integer args are valid.
+        _load_index_safely() loads BM25 index and catches all bugs.
+        _validate_dir() verifies directory exists without OS path error."
+        index() ingests data/raw/ and builds BM25 index.
+            Validates paths, chunk_size and overlap.
+            Instantiates BM25Index()
+            Loads each corpus file into memory.
+            Uses tqdm for in-progress status display.
+            For each file:
+                It reads its content as text.
+                Chunks that text with syntax-aware chunker.
+                Creates chunk_ids.
+                Adds each chunk to index for generating IDF.
+                Builds IDF index.
+                Saves IDF index as .json to designated processed directory.
+        search() performs retrieval and returns top-k sources
+            for a single query.
+            Validates whether the query is empty.
+            Loads IDF index from saved persistent .json file.
+            Validates the contents of the query for tokanizing.
+            Tokanizes the query and uses it to perform a search.
+            Prints out search results.
+        answer() - answers a single query based on retrieved search results.
+            Validates query.
+            Generates index from saved, persistent IDF index .json.
+            Tokanizes query.
+            Performs search in corpus for context.
+            Builds context strings.
+            Instantiates LocalGenerator() to communicate with LLM.
+            Sends the prompt and context to LLM for asnswering.
+            Outputs the final, concise answer.
+
+#### Dataset_Runner
+Batch dataset execution for BM25 retrieval and LLM answer generation.
+Reads and writes JSON payloads validated against src/models.py.
+
+
+### Models
+Pydantic data models for the entire pipeline
 
 
 ## Architecture
@@ -433,10 +570,9 @@ BM25 search execution and ranking engine.
 
 
 
+## Performance
 
-
-
-
+### Public Dataset
 
 Public dataset adjusted performance for higher doc recall precision on recall@1 and 3 to meet evaluation requirements:
 
@@ -467,7 +603,7 @@ Total number of questions with student sources: 99
 
 
 
-Private dataset performance
+### Private dataset performance
 
 --- Test 3/4: Docs Recall@5 (threshold: 0.80) ---
   Evaluating: /home/denis/PROJECTS/ML04/RAG/evaluations/retrieval/2026-12-03_12-08-54/search_results/dataset_docs_private.json
@@ -509,29 +645,27 @@ PASSED: Code Recall@5 meets threshold
 
 
 
+## Questions
 
+"What happens if chunks are too small? Too large?"
 
-
-
-"What happens if chunks are too
-small? Too large?"
-
-Explain results and scoring after running:
+Explain the program operation from the beginning till the end and scoring after running:
 uv run python -m src search "How to configure OpenAI server?" --k 10
 
-Run and explain:
-uv run python -m src answer "How to configure OpenAI server?" --k 10
-
+Concisely explain the following questions:
 1. "What is Retrieval-Augmented Generation (RAG) and why is it useful?"
 2. "Walk me through your complete RAG pipeline, from raw documents to a generated answer."
 3. "What is the difference between TF-IDF and BM25 as retrieval methods?"
 4. "What implementation choices did you make and why? What trade-offs did you consider?"
 5. "If you had more time, what would you improve in your system?"
+6. What happens in the following process, explain the following output line by line concisely
+uv run python -m src index -s=True
+Traversing: 100%|███████████████████████████████████| 2621/2621 [00:00<00:00, 3123.57file/s]
+Chunking: 100%|█████████████████████████████████████| 2621/2621 [00:01<00:00, 1541.39file/s]
+Tokenizing: 100%|█████████████████████████████████| 16794/16794 [01:21<00:00, 205.83chunk/s]
+Loading weights: 100%|██████████████████████████████████| 103/103 [00:00<00:00, 1955.77it/s]
+Embedding: 100%|███████████████████████████████████████| 525/525 [20:44<00:00,  2.37s/batch]
+Ingestion complete! Indexed 16794 chunks under data/processed
 
 
-!!! Check if in answer verbose is false.
-!!! Check why in answer, with verbose=False, the program outputted <think></think> when only the last final answer should be shown? Why do we see the output of LLM's reasoning if verbose is false?
 
-!!! Check local context window limitations
-!!! In chunking.py def _get_md_sections(text: str, max_size: int) max_size is not used.
-!!! In tokenizer.py def _get_stopwords() -> frozenset[str] is not used in that file.
