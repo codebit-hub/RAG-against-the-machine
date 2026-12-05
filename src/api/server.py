@@ -254,6 +254,15 @@ class RAGService:
     ) -> tuple[list[tuple[str, float]], BM25Index, bool]:
         """Execute lexical or hybrid retrieval with optional caching."""
 
+        if top_k <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"'k' must be > 0 (got {top_k}). "
+                    "Operation is not possible."
+                ),
+            )
+
         bm25_index = self._get_bm25()
         cleaned = query.strip()
         if not cleaned or not tokenize(cleaned):

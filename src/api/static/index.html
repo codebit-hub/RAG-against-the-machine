@@ -539,6 +539,12 @@
       const query = queryInput.value.trim();
       if (!query) return;
 
+      const kVal = parseInt(document.getElementById("kSelect").value, 10);
+      if (!Number.isFinite(kVal) || kVal <= 0) {
+        statusEl.textContent = "Warning: k must be > 0. Operation is not possible.";
+        return;
+      }
+
       document.body.classList.add("has-results");
       saveHistory(query);
       answerEl.innerHTML = "";
@@ -549,7 +555,7 @@
 
       const payload = {
         query,
-        k: parseInt(document.getElementById("kSelect").value, 10),
+        k: kVal,
         hybrid: document.getElementById("hybridToggle").checked,
         expand: document.getElementById("expandToggle").checked,
         scope: document.getElementById("scopeSelect").value,

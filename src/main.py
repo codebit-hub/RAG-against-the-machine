@@ -269,6 +269,35 @@ class Fire_CLI:
 
         return value
 
+    def _validate_k(self, value: Any) -> int | None:
+        """Validate top-k; warn and return None when k <= 0 to abort."""
+
+        default = int(self.cfg.get("default_top_k"))
+
+        if value is None:
+            return default
+
+        if isinstance(value, str):
+            try:
+                value = int(value.strip())
+            except ValueError:
+                value = None
+
+        if isinstance(value, bool) or not isinstance(value, int):
+            self._warn(
+                f"'k' must be an integer. Using default ({default})."
+            )
+            return default
+
+        if value <= 0:
+            self._warn(
+                f"'k' must be > 0 (got {value}). "
+                "Operation is not possible; aborting retrieval."
+            )
+            return None
+
+        return value
+
     def _validate_bool(self, value: Any, default: bool, name: str) -> bool:
         """Ensure CLI boolean flags are valid, falling back to config."""
 
@@ -437,9 +466,9 @@ class Fire_CLI:
 
         # Validates inputs
         query_str = self._validate_query(query)
-        top_k = self._validate_positive_int(
-            k, int(self.cfg.get("default_top_k")), "k"
-        )
+        top_k = self._validate_k(k)
+        if top_k is None:
+            return
         use_hybrid = self._validate_bool(
             hybrid, bool(self.cfg.get("hybrid")), "hybrid"
         )
@@ -591,9 +620,9 @@ class Fire_CLI:
         except OSError as err:
             raise CLIError(
                 f"Invalid save_directory '{out_dir}': {err}.") from None
-        top_k = self._validate_positive_int(
-            k, int(self.cfg.get("default_top_k")), "k"
-        )
+        top_k = self._validate_k(k)
+        if top_k is None:
+            return
         use_hybrid = self._validate_bool(
             hybrid, bool(self.cfg.get("hybrid")), "hybrid"
         )
@@ -645,9 +674,9 @@ class Fire_CLI:
         """Answer a single query based on retrieved context."""
 
         query_str = self._validate_query(query)
-        top_k = self._validate_positive_int(
-            k, int(self.cfg.get("default_top_k")), "k"
-        )
+        top_k = self._validate_k(k)
+        if top_k is None:
+            return
         use_hybrid = self._validate_bool(
             hybrid, bool(self.cfg.get("hybrid")), "hybrid"
         )

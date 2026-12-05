@@ -122,6 +122,10 @@ def run_search_dataset(
     """Run search over a dataset and save StudentSearchResults JSON."""
 
     # Validates inputs
+    if top_k <= 0:
+        raise err_cls(
+            f"'k' must be > 0 (got {top_k}). Operation is not possible."
+        )
     if save_directory.exists() and not save_directory.is_dir():
         raise err_cls(
             f"Output path '{save_directory}' is a file, not a directory."
