@@ -13,11 +13,15 @@ Local Retrieval-Augmented Generation (RAG) system over a software repository and
 * Ground answers in retrieved spans using a local LLM while handling edge cases and invalid inputs without unhandled tracebacks.
 * Evaluate retrieval quality against ground-truth spans using `Recall@k`.
 
+#### Minimal Performance Requirements
+
+* Indexing time: at most 5 minutes for the whole corpus.
+* Retrieval throughput: at most 90 seconds for 200 questions.
+* Recall@5: at least 80% on docs questions and 50% on code questions.
+
 ### Overview
 
-At first, the objective was to build end-to-end local search and answer-generation pipeline built around a configurable CLI (src/main.py) and JSON schema contracts (src/models.py). The program had to feature separate corpus indexing, lexical search, batch dataset execution, context window construction, and local LLM generation as modular components.
-
-#### Mandatory Features
+#### Implemented Mandatory Features
 
 * **Corpus Ingestion & Indexing:** Traverses allowed file extensions, chunks text with syntax-aware splitting (`src/indexing/chunking.py`) and tokenization (`src/indexing/tokenizer.py`), builds a BM25/IDF index (`src/indexing/idf.py`, `src/indexing/indexer.py`), and persists index state (`config.json` defaults).
 * **Single-Query & Batch Retrieval:** Supports single-query search (`search`) and batch dataset retrieval (`search_dataset`, `src/dataset_runner.py`), outputting `StudentSearchResults` JSON payloads.
@@ -212,8 +216,7 @@ Ingestion complete! Indexed 16817 chunks under data/processed
 ```bash
 uv run python -m src search \
   --query="How do you configure data parallel deployment in vLLM?" \
-  --k=5 \
-  --hybrid=True
+  --k=5
 
 ```
 
@@ -308,7 +311,7 @@ Searching Dataset: 100%|██████████████████�
 Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_docs_public.json'.
 
 
-* **Evaluate Retrieval (`moulinette-ubuntu`):**
+* **42 Retrieval Evaluation (`moulinette-ubuntu`):**
 
 *Dataset Testing*
 ```bash
@@ -346,7 +349,6 @@ Output:
 Searching Dataset: 100%|███████████████████████████| 99/99 [00:02<00:00, 34.08it/s]
 Saved student_search_results to 'data/output/search_results/UnansweredQuestions/dataset_code_public.json'.
 
-Evaluation (42 Prague only):
 
 ```bash
 ./moulinette-ubuntu evaluate_student_search_results \
@@ -643,7 +645,6 @@ uv run python -m src serve --host=127.0.0.1 --port=8000
 ### What Could Be Improved
 
 * **True Multi-Language Search & Retrieval:** Current tokenization and stemming (`_get_stopwords`, `_light_stem`, `_collapse_double_consonant`, and English-oriented expansion terms) are tuned for English alongside basic Unicode diacritic folding. Supporting additional languages requires language-specific stopword lists, morphological stemmers/lemmatizers, script/compound handling, and per-language normalization rules tailored to each target language.
-
 
 
 ### Recall Performance Optimization

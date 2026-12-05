@@ -1,18 +1,6 @@
 """
 Tokenizer of chunks: splits up a chunk into search terms
 Performs code-aware tokenizing of input chunks
-    Removes non-ascii accents from words and converts into lowercase.
-    Check against to filter out from search common English filler words.
-    Removes last double consonant on roots 'embedd' > 'embed'.
-    Removes common plurals and suffixes.
-    Performs code-aware and multilingual tokenizing.
-        Replaces not '\\w' or ' with space, splits up.
-            Preserves verbatim snake_case/camelCase identifiers.
-            Removes stopwords, applies light suffix normalization.
-            Split acronyms: JSONParser -> JSON Parser.
-            Split camelCase & digit->upper: ver2Parse > ver2 Parse.
-            Split snake_case: max_model_len -> max model len
-        Converts GPT-4 to GPT4 and normalizes for accuracy.
 Takes str, returns list of tokens foo.bar/baz -> ['foo', 'bar', 'baz']
 """
 
@@ -101,7 +89,7 @@ def tokenize(text: str) -> list[str]:
     """
 
     # Round 1: Normalize, light_stem words as blocks
-    # Replaces not \w or ' with space, splits up
+    # Replaces not words or ' with space, splits up
     blocks: list[str] = re.sub(r"[^\w']", " ", text).split()
     stopwords: frozenset[str] = _STOPWORDS
     tokens: list[str] = []
@@ -148,7 +136,7 @@ def tokenize(text: str) -> list[str]:
                     tokens.append(_light_stem(norm_sub))
 
     # Round 2:
-    # Match boundary: at least 2 ASCII letters hyphon followed by digits
+    # Match boundary: at least 2 ASCII letters hyphen followed by digits
     # e.g. GPT-4 or ABC-123. Both groups joined and normalized.
     # Adds joined word to tokens.
     for match in re.finditer(r"\b([A-Za-z]{2,})-(\d+)\b", text):

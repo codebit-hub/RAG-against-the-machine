@@ -1,14 +1,5 @@
 """
 Corpus file traversal, MD5 hashing, and incremental diffing.
-    Computes MD5 hexadecimal hash for each file (32-char/128 bit).
-    Converts file path to posix '/' format.
-    Loads previous index_state (file_hashes: file_path: hash) from JSON.
-    Saves index_state automically to tmp_path, then renames as state.
-    Processes corpus files:
-        Filters files by allowed extensions, normalizes paths relative to cwd.
-        Computes MD5 hashes of each file's contents.
-        Compares hashes to detect changes in the corpus.
-        Only returns states: all, changed, deleted file paths, curr_state.
 """
 
 import hashlib

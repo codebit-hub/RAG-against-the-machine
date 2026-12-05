@@ -1,17 +1,12 @@
 """
-Orchestrates corpus traversal, syntax-aware chunking, tokenization,
-and incremental BM25/IDF indexing with separate progress bars.
-    Determines if the state of the corpuse has changed.
-    Reads changed files, chunks them, adds them to idf
-    Builds IDF scores.
-    Exports IDF scores and current state into state file.
+Builds BM25Index via corpus traversal, syntax-aware chunking,
+tokenization, and incremental IDF indexing with bars.
 """
 
 import json
 from pathlib import Path
-from typing import Callable, Any
-
 from tqdm import tqdm
+from typing import Callable, Any
 
 from src.config import ConfigManager
 from src.indexing.traversal import (
@@ -21,8 +16,6 @@ from src.indexing.traversal import (
 )
 from src.indexing.chunking import chunk_text
 from src.indexing.idf import BM25Index, IndexCorruptionError
-# FIX: Lazy-import vector_index inside _update_vector_index to avoid
-# importing torch/transformers during mandatory BM25-only indexing.
 
 
 def check_writable(output_dir: Path, err_cls: type[Exception]) -> None:
@@ -155,7 +148,9 @@ def _update_vector_index(
 ) -> None:
     """Bonus1: Build or incrementally update the semantic vector index."""
 
-    # FIX: Deferred import of torch/transformers-backed vector_index.
+    # Lazy-import vector_index inside _update_vector_index to avoid
+    # importing torch/transformers during mandatory BM25-only indexing.
+    # Deferred import of torch/transformers-backed vector_index.
     from src.indexing.vector_index import (
         SemanticEmbedder,
         VectorIndex,
@@ -313,7 +308,7 @@ def build_index(
     try:
         index.save(index_file)
         save_index_state(state_file, current_state)
-        # FIX: Pre-warm signature-validated pickle cache during index so
+        # Pre-warm signature-validated pickle cache during index so
         # subsequent cold-start searches skip JSON parsing & validation.
         from src.retrieval.cache import IndexCache
 

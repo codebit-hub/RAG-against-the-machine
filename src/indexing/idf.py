@@ -1,27 +1,5 @@
 """
-Internal Document Frequency calculation for each tokenized term:
-    Initiates data aggregation dicts
-    def add_chunk():
-        Receives chunk
-        Collects chunk_metadata
-        Tokenizes text
-        Collects token lengths into doc_lengths
-        Store into inverted_index under token, chunk_1: frequency
-    def remove_file() removes old/deleted chunks from IDF index
-    def build(): IDF
-        Calculate avegl
-            total_len: Count total number of all tokens
-            num_docs: Count total number of docs
-            Divide total_len/num_docs
-    def save(): Serialization
-        Check the writing directory exists
-        Aggregate all inputs into 'data' dict
-        Dump 'data' into the path
-    @classmethod
-    def load():
-        Reads from JSON file
-        Creates BM25Index instance and assigns to its dicts
-            data from loaded JSON
+Internal Document Frequency calculation for each tokenized term.
 """
 
 import json

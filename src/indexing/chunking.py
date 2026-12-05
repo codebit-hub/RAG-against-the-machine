@@ -1,13 +1,5 @@
 """
 Syntax-aware chunking for corpus files
-    Loads default values from config.json
-    Validate params: max_size and overlap.
-    Split text into splits based on regex.
-    Constructs chunks using semantic split points and overlap:
-        Cut up a large split into max_size chunks.
-        Accumulate smaller chunks up to max_size.
-        Roll back by overlap and start at lowest nearest split point.
-    Split Markdown into heading-bounded ranges, ignoring code fences.
 """
 
 import re
@@ -218,9 +210,9 @@ def _get_md_sections(text: str, max_size: int) -> list[tuple[int, int]]:
         if sec_end <= sec_start:
             continue
 
-        # Merge tiny leading sections (e.g. bare titles) into the next.
-        # FIX: Merge < 200-char heading/anchor sections even when the next
-        # section exceeds max_size; chunk_markdown sub-splits oversized ones.
+        # Merge tiny leading sections (e.g. bare titles) with next section.
+        # Bare headings come with following text for better context.
+        # Next chunk_markdown sub-splits oversized chunks based on max_size.
         if (
             sections
             and (sections[-1][1] - sections[-1][0]) < 200

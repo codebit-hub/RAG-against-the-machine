@@ -214,3 +214,6 @@ Edited config.json
 
 Please run `make lint` and re-run `index` + evaluation in `/home/denis/PROJECTS/ML04/RAG/student` (recall that `run_command` in this environment points to the non-existent `Code_` folder).
 
+
+
+Fixes Round 3

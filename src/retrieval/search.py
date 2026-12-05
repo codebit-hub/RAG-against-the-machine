@@ -1,23 +1,5 @@
 """
 BM25 search execution and ranking engine.
-    Receives query and index.
-    Tokenizes query.
-    K1 saturation, b doc length, avgdl sanitation
-    Scoring for loop for each token:
-        Omit token not in inverted index - no match in corpus.
-        Get IDF score for token from idf[token].
-        For each chunk token is found in, compute token's BM25 contribution:
-            Get chunk length doc_len from doc_length[chunk_id].
-            Compute TF numerator and TF denominator & Length penalty
-            Compute BM25 = term_score = (IDF * TF numerator / TF denominator)
-            If a chunk not seen for this query, initialize it to 0 in scores.
-            Add token's contribution to that chunk's total in scores[chunk_id]
-        Sort scores reversely, in decending order
-        Return best top_k sorted scores ranked_results[:top_k]
-    Edge cases:
-    Corrupted index zero-division due to manual json tempering
-    k1 and b values validation
-    Index loading failers
 """
 
 import sys
@@ -28,7 +10,7 @@ from src.indexing.tokenizer import tokenize
 from src.indexing.idf import BM25Index, IndexCorruptionError
 from src.indexing.indexer import build_index
 
-# FIX: Cache tokenized filename stem and directory tokens per file_path
+# Cache tokenized filename stem and directory tokens per file_path
 # to avoid re-running regex/unicode tokenization inside the per-hit loop.
 _PATH_TOKEN_CACHE: dict[str, tuple[frozenset[str], frozenset[str]]] = {}
 
@@ -55,7 +37,7 @@ def _get_path_tokens(
     return result
 
 
-# FIX2: Brand/model proper nouns that should not trigger code-query mode.
+# Brand/model proper nouns that should not trigger code-query mode.
 _NON_CODE_PROPER_NOUNS: frozenset[str] = frozenset(
     {
         "vllm", "huggingface", "openai", "pytorch", "tensorflow",
@@ -70,7 +52,7 @@ _NON_CODE_PROPER_NOUNS: frozenset[str] = frozenset(
 def _has_code_identifier(query: str) -> bool:
     """Return True if query contains genuine code-style identifiers."""
 
-    # FIX2: Ignore brand/model names like 'vLLM', 'HuggingFace', and
+    # Ignore brand/model names like 'vLLM', 'HuggingFace', and
     # hyphenated model names like 'Qwen2.5-Omni' so NL docs queries
     # still receive natural-language docs boosting.
     for word in query.split():
@@ -238,7 +220,7 @@ def search_bm25(
             )
             scores[chunk_id] *= 1.0 + boost
 
-        # FIX: Boost directory-path matches (e.g. docs/cli/bench, tpu).
+        # Boost directory-path matches (e.g. docs/cli/bench, tpu).
         matched_dir = query_token_set & dir_tokens
         if matched_dir and dir_tokens:
             dir_precision = len(matched_dir) / len(dir_tokens)
@@ -252,7 +234,7 @@ def search_bm25(
     # Sort descending by score
     ranked_results = sorted(scores.items(), key=lambda x: x[1], reverse=True)
 
-    # FIX: Apply gentle per-file diversity decay in top candidate pool
+    # Apply gentle per-file diversity decay in top candidate pool
     # so one file does not occupy 4+ of the top-k slots.
     pool_size = max(top_k * 4, 30)
     pool = ranked_results[:pool_size]
@@ -274,7 +256,7 @@ def search_bm25(
     diversified.sort(key=lambda x: x[1], reverse=True)
     top_hits = diversified[:top_k]
 
-    # FIX2: For NL queries, guarantee up to 2 doc slots in top_k when doc
+    # For NL queries, guarantee up to 2 doc slots in top_k when doc
     # candidates exist in the top pool so code doesn't fill all top_k spots.
     if is_nl_query and top_k >= 3:
         in_top = {cid for cid, _ in top_hits}
