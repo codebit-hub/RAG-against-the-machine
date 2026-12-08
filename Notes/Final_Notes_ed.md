@@ -488,3 +488,294 @@ RAG combines a **retriever** (which finds relevant chunks from an external corpu
 
 
 
+
+
+## Evaluation Module
+`evaluator.py`
+
+Typical production span-matching thresholds are:
+
+0.05 is unusually lenient and mainly useful for exploratory debugging.
+0.30–0.50 is a reasonable starting range.
+0.50 is often the conventional default.
+0.80 is suitable when spans must align closely.
+1.00 requires identical start/end offsets and is often too strict for independently chunked systems.
+
+
+iou_threshould means intersection over union value and should be greater than 0 (intersection > 0). That prevents threshold 0.0 from matching disjoint spans.
+
+
+**Recall@k counts matched ground-truth sources**.
+
+```text
+Recall@k =
+  number of unique ground-truth sources matched by the top-k predictions
+  /
+  total number of ground-truth sources
+```
+
+*total number of ground-truth sources* - these sources are correct text intervals chosen for matching as the correct sources of truth.
+
+*number of unique ground-truth sources matched by the top-k predictions* - these are chunks retrieved by the program.
+
+
+### Retrieval side
+
+1. The corpus is divided into character-bounded chunks.
+2. Default chunk size is `2000` characters with `200` characters of overlap.
+3. Chunks are stored and indexed as documents for BM25.
+4. The query is tokenized and for each token BM25 assigns each chunk a score using:
+   - term frequency
+   - inverse document frequency
+   - term-frequency saturation `k1`
+   - document-length normalization `b`
+5. Results are ranked by score and the top-$k$ chunks are returned.
+6. Hybrid retrieval can rerank this pool using cosine similarity or a cross-encoder, but it does not change what the evaluator means by recall.
+
+### Evaluation side
+
+For each predefined ground-truth source, the evaluator compares it with every retrieved chunk among the top-$k$:
+
+```text
+             intersection
+IoU = -------------------------
+      union
+      (ground-truth length
+    + retrieved-chunk length
+    - intersection)
+```
+
+With `iou_threshold=0.05`, a ground-truth/retrieved pair counts as matching when:
+
+```text
+IoU >= 0.05
+```
+
+Thus, 5% means 5% of their **union**, not 5% of the ground-truth chunk.
+
+```text
+GT:       [10,20)
+Retrieved:[10,30)
+
+Intersection = 10
+Union        = 20
+IoU          = 10 / 20 = 0.50
+```
+
+A prediction counts as valid once; each ground-truth source is counted at most once:
+
+```text
+Top-k retrieved:
+  chunk A matches GT **source 1**
+  chunk B matches GT **source 1**
+  chunk C matches GT **source 2**
+```
+
+Matches:
+
+```text
+GT source 1 = hit
+GT source 2 = hit
+Recall = 2 / 2 = 1.0
+```
+
+Do not count chunk B as another hit: it matches the same GT source.
+
+### Complete Recall@k example
+
+Suppose a question has two ground-truth sources:
+
+```text
+GT sources: 2
+Top-5 predictions:
+  Prediction 1 → matches GT source 1
+  Prediction 2 → no match
+  Prediction 3 → matches GT source 2
+  Prediction 4 → no match
+  Prediction 5 → no match
+```
+
+Then:
+
+```text
+matched ground-truth sources = 2
+total ground-truth sources    = 2
+Recall@5                     = 2 / 2 = 1.0
+```
+
+If only the first source matches:
+
+```text
+Recall@5 = 1 / 2 = 0.5
+```
+
+Finally, missing questions receive zero recall, and the evaluator averages every question's recall to produce the reported dataset-level value.
+
+
+In sum:
+
+1. **BM25, cosine similarity, or reranking** rank chunks and retrieve the top-$k$ candidates.
+2. **IoU matching** independently tests whether those candidates overlap predefined ground-truth spans enough to count.
+3. `iou_threshold` decides whether an individual retrieved chunk counts as a matching span.
+4. **Unique ground-truth span coverage** determines Recall@k.
+
+```text
+Recall@k =
+  unique ground-truth spans matched by top-k chunks
+  ─────────────────────────────────────────────
+  total ground-truth spans
+```
+
+At `k = 5`, ten retrieved results would be needed to report Recall@10—but in practice, the first five are compared when calculating Recall@5.
+
+The retrieved ranking determines where ground-truth matches appear:
+
+- `Recall@1`: at least one ground-truth span is matched by the first chunk.
+- `Recall@5`: at least some of the ground-truth spans are matched among the first five chunks.
+- `Recall@10`: matching is still possible across the first ten chunks.
+
+More candidates increase the chance that all ground-truth spans are represented, but extra candidates do not count twice.
+
+One correction: matching candidates are not guaranteed to contain exactly the ground-truth information. The `IoU` criterion treats a retrieved chunk as a **span-level proxy** for relevance; it only confirms sufficient character-span overlap. Semantic content outside that overlap or irrelevance within the overlapping chunk is not measured.
+
+Using a larger threshold is stricter:
+
+- `0.05`: overlap ≥5% of the union
+- `0.50`: overlap ≥50% of the union
+- `1.00`: identical spans
+
+Thus, BM25/cosine/reranking controls retrieval ranking, while IoU controls ground-truth matching and Recall@k measures how many distinct ground-truth spans are covered.
+
+
+
+== evalutator
+== evaluator testing
+!!! add into config.json and config.py iou_threshold default value and connect it with evaluate() in main.py
+== turn off model thinking
+== test model without thinking
+== README update
+!!! Project image
+!!! Project post
+!!! Linkedin post
+
+
+
+---
+
+### 1. Normal Cases
+
+1. **Standard evaluation on docs & code datasets** (default cutoffs `1, 3, 5, 10` bounded by `student_results.k`):
+   ```bash
+   uv run python -m src evaluate \
+     --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+     --dataset_path data/datasets/AnsweredQuestions/dataset_docs_public.json
+    ```
+
+#### Test results on dataset_docs_public with different iou_thresholds
+Test results on dataset_docs_public with iou_threshold >= 0.05
+Recall@1: 0.690  Recall@3: 0.840  Recall@5: 0.850  Recall@10: 0.910
+
+Test results on dataset_docs_public with iou_threshold >= 0.50
+Recall@1: 0.520  Recall@3: 0.640  Recall@5: 0.680  Recall@10: 0.700
+
+Test results on dataset_docs_public with iou_threshold >= 0.80
+Recall@1: 0.410  Recall@3: 0.510  Recall@5: 0.530  Recall@10: 0.540
+
+    ```bash
+   uv run python -m src evaluate \
+     --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_code_public.json \
+     --dataset_path data/datasets/AnsweredQuestions/dataset_code_public.json
+   ```
+
+
+#### Test results on dataset_codes_public with different iou_thresholds
+Test results on dataset_code_public with iou_threshold >= 0.05
+Recall@1: 0.556  Recall@3: 0.727  Recall@5: 0.818  Recall@10: 0.869
+
+Test results on dataset_code_public with iou_threshold >= 0.50
+Recall@1: 0.212  Recall@3: 0.263  Recall@5: 0.273  Recall@10: 0.293
+
+Test results on dataset_code_public with iou_threshold >= 0.80
+Recall@1: 0.010  Recall@3: 0.020  Recall@5: 0.020  Recall@10: 0.030
+
+
+2. **Custom `--k` cutoff** (e.g., `--k 5` or a non-standard `--k 7` to verify `_resolve_cutoffs` includes `7`):
+   ```bash
+   uv run python -m src evaluate \
+     --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+     --dataset_path data/datasets/AnsweredQuestions/dataset_docs_public.json \
+     --k 5
+   ```
+3. **Custom `--iou_threshold`** (e.g., `--iou_threshold 0.5` should lower or equal the recall compared to `0.05`; `--iou_threshold 0.0` matches any overlap on the same `file_path`):
+   ```bash
+   uv run python -m src evaluate \
+     --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+     --dataset_path data/datasets/AnsweredQuestions/dataset_docs_public.json \
+     --iou_threshold 0.5
+   ```
+4. **Unit checks for `compute_span_iou`** (same file partial overlap, exact match = `1.0`, different file = `0.0`, disjoint spans = `0.0`):
+   ```bash
+   uv run python -c "
+   from src.evaluator import compute_span_iou
+   from src.models import MinimalSource
+   a = MinimalSource(file_path='a.py', first_character_index=0, last_character_index=100)
+   b = MinimalSource(file_path='a.py', first_character_index=50, last_character_index=150)
+   c = MinimalSource(file_path='b.py', first_character_index=0, last_character_index=100)
+   assert compute_span_iou(a, a) == 1.0
+   assert abs(compute_span_iou(a, b) - (50 / 150)) < 1e-9
+   assert compute_span_iou(a, c) == 0.0
+   print('compute_span_iou normal cases passed')
+   "
+   ```
+
+---
+
+### 2. Edge & Degenerate Cases
+
+All CLI edge cases should exit cleanly with a `Warning:` or `Error:` message and **never** print an unhandled Python traceback:
+
+| Case | How to Trigger | Expected Behavior |
+| :--- | :--- | :--- |
+| **Missing required args** | `uv run python -m src evaluate` | `Error: 'student_search_results_path' is required.` (exit `1`) |
+| **Non-existent file** | `--student_search_results_path missing.json` | `Error: Search results file 'missing.json' not found.` (exit `1`) |
+| **Directory instead of file** | `--dataset_path data/datasets/` | `Error: Dataset file 'data/datasets' not found.` (exit `1`) |
+| **Empty path string** | `--dataset_path ""` | `Error: 'dataset_path' cannot be empty.` (exit `1`) |
+| **`k = 0` or negative `k`** | `--k 0` or `--k -3` | `Warning: 'k' must be > 0 ... aborting retrieval.` (exit `0`) |
+| **Non-integer `k`** | `--k abc` | `Warning: 'k' must be an integer. Using default (...).` and continues |
+| **Invalid `iou_threshold`** | `--iou_threshold 1.5` or `--iou_threshold bad` | `Warning: ... Using default (0.05).` and continues |
+| **Malformed JSON** | Pass `config.json` (contains `#` comments) as `--student_search_results_path` | `Error: Malformed JSON in Search results ...` (exit `1`) |
+| **Wrong JSON schema** | Pass an `AnsweredQuestions` file as `--student_search_results_path` | `Error: Invalid StudentSearchResults format: ...` (exit `1`) |
+| **Dataset without `sources`** | Pass `data/datasets/UnansweredQuestions/dataset_docs_public.json` as `--dataset_path` | `Error: Dataset contains no ground-truth 'sources' to evaluate against.` (exit `1`) |
+| **Mismatched `question_id`s** | Pass `dataset_docs_public.json` results against `dataset_code_public.json` ground truth | `Warning: 99 of 99 ground-truth questions were not found in search results.` and `Recall@k: 0.000` |
+| **Zero-length / inverted spans** | `first_character_index >= last_character_index` in `compute_span_iou` | Returns `0.0` without `ZeroDivisionError` |
+| **Empty `sources` in a question** | Ground-truth `AnsweredQuestion` with `sources: []` | Question skipped with warning; if all are empty, raises `CLIError` instead of dividing by zero |
+
+---
+
+### 3. Static Verification
+
+After any edits, run the project's lint and type-check suite:
+```bash
+make lint
+```
+
+
+
+!!!
+
+Analyzed SKILL.md:L1-65
+Analyzed app.md:L1-85
+Analyzed ide.md:L1-76
+Searched antigravity.google for Antigravity 2.0 layout file explorer editor pane IDE
+Searched antigravity.google for "Antigravity IDE" vs "Antigravity" download OR switch layout
+
+You are currently using **Antigravity 2.0 (the standalone desktop app)**, which is an agent-first workspace (`New Conversation`, `Automations`, `Customizations` on the left and the chat canvas in the middle). It cannot be rearranged into a full VS Code-style 3-pane code editor.
+
+To get the **File Explorer (left) + Editor (middle) + Chat (right)** layout:
+
+1. **Use Antigravity IDE or the VS Code Extension**
+   - **Antigravity IDE** (built on VS Code) and the **Antigravity IDE Extensions** (for VS Code, JetBrains, etc.) provide the traditional workbench layout with a file tree on the left, file editor in the middle, and the Antigravity sidebar chat on the right.
+   - Both share the same underlying agentic capabilities and `.agents/` workspace customizations, and can be downloaded from https://antigravity.google/.
+
+2. **Optional check inside the Antigravity 2.0 app**
+   - If you stay in the desktop app and notice code diffs or developer panels are missing, open **Settings** (`Ctrl+,` on Linux/Windows or `Cmd+,` on macOS) → **General** → **Interface Layout** and ensure it is set to **Software Engineering** (rather than **Knowledge Work**, on v2.30.0+ with personal Google Accounts).

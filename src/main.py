@@ -1,7 +1,7 @@
 """
 Master CLI Orchestrator for the RAG Pipeline.
 Enhanced by externalized config.json default parameterization.
-Exposes index, search, search_dataset, answer, and answer_dataset.
+Exposes index, search, search_dataset, answer, answer_dataset, and evaluate.
 Handles edge cases gracefully without exposing Python tracebacks.
 Handles degenerate inputs and I/O errors gracefully without tracebacks.
 """
@@ -19,6 +19,7 @@ from src.indexing.idf import BM25Index, IndexCorruptionError
 from src.retrieval.search import search_bm25
 from src.indexing.indexer import build_index
 from src.dataset_runner import run_answer_dataset, run_search_dataset
+from src.evaluator import evaluate_search_results
 from src.generation.prompts import build_context_string, ContextBuildError
 from src.retrieval.cache import IndexCache, QueryCache
 
@@ -879,6 +880,72 @@ class Fire_CLI:
             model=selected_model,
         )
         print(f"Saved student_search_results_and_answer to '{out_file}'.")
+
+    def evaluate(
+        self,
+        student_search_results_path: str | None = None,
+        dataset_path: str | None = None,
+        k: int | str | None = None,
+        iou_threshold: float | str = 0.05,
+    ) -> None:
+        """Report recall@k for search results against ground truth."""
+
+        if student_search_results_path is None:
+            raise CLIError("'student_search_results_path' is required.")
+
+        if dataset_path is None:
+            raise CLIError("'dataset_path' is required.")
+
+        res_path = self._resolve_path(
+            student_search_results_path,
+            Path(),
+            "student_search_results_path",
+        )
+        self._validate_file(res_path, "Search results file")
+
+        ds_path = self._resolve_path(dataset_path, Path(), "dataset_path")
+        self._validate_file(ds_path, "Dataset file")
+
+        valid_k: int | None = None
+        if k is not None:
+            valid_k = self._validate_k(k)
+            if valid_k is None:
+                return
+
+        try:
+            if isinstance(iou_threshold, bool):
+                raise ValueError("bool is not a valid float")
+            threshold = float(iou_threshold)
+        except (ValueError, TypeError):
+            self._warn(
+                "'iou_threshold' must be a float in [0.0, 1.0]. "
+                "Using default (0.05)."
+            )
+            threshold = 0.05
+
+        if threshold < 0.0 or threshold > 1.0:
+            self._warn(
+                f"'iou_threshold' {threshold} out of [0.0, 1.0]. "
+                "Using default (0.05)."
+            )
+            threshold = 0.05
+
+        scores = evaluate_search_results(
+            results_path=res_path,
+            dataset_path=ds_path,
+            err_cls=CLIError,
+            warn_fn=self._warn,
+            k=valid_k,
+            iou_threshold=threshold,
+        )
+
+        print("Evaluation Results")
+        print("=" * 40)
+        summary = "  ".join(
+            f"Recall@{cutoff}: {score:.3f}"
+            for cutoff, score in scores.items()
+        )
+        print(summary)
 
     def serve(
         self,

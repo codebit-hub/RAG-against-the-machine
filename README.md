@@ -51,8 +51,8 @@ Local Retrieval-Augmented Generation (RAG) system over a software repository and
 * **Corpus Ingestion & Indexing:** Traverses allowed file extensions, chunks text with syntax-aware splitting (`src/indexing/chunking.py`) and tokenization (`src/indexing/tokenizer.py`), builds a BM25/IDF index (`src/indexing/idf.py`, `src/indexing/indexer.py`), and persists index state (`config.json` defaults).
 * **Single-Query & Batch Retrieval:** Supports single-query search (`search`) and batch dataset retrieval (`search_dataset`, `src/dataset_runner.py`), outputting `StudentSearchResults` JSON payloads.
 * **Grounded Answer Generation:** Builds character-bounded context strings (`src/generation/prompts.py`) from retrieved spans and generates answers via a local LLM (`src/generation/generator.py`) for single queries (`answer`) and batch datasets (`answer_dataset`, outputting `StudentSearchResultsAndAnswer`).
-* **Resilient CLI & Error Handling:** Exposes `index`, `search`, `search_dataset`, `answer`, `answer_dataset`, and `serve` via Python Fire with input validation (`k <= 0` early abort), path sanitization, and graceful error reporting without Python tracebacks.
-* **Retrieval Evaluation (`Recall@k`):** Compatible with `moulinette-ubuntu` span-overlap evaluation across documentation and code datasets.
+* **Resilient CLI & Error Handling:** Exposes `index`, `search`, `search_dataset`, `answer`, `answer_dataset`, `evaluate`, and `serve` via Python Fire with input validation (`k <= 0` early abort), path sanitization, and graceful error reporting without Python tracebacks.
+* **Retrieval Evaluation (`Recall@k`):** Built-in `evaluate` command (`src/evaluator.py`) and full compatibility with `moulinette-ubuntu` span-overlap evaluation across documentation and code datasets.
 
 #### Mandatory Retrieval Performance (`moulinette-ubuntu`, `--k=10 --max_context_length=2000`)
 
@@ -121,7 +121,7 @@ With the bonus, optional, and Round 2 optimizations integrated, the system is a 
 * **Indexing (`src/indexing/`):** `traversal.py` (MD5 delta tracking), `chunking.py` (fence-safe Markdown/RST and Python `class`/`def` splitting), `tokenizer.py` (`NFKD` normalization, identifier splitting, `_light_stem`), `idf.py` (`BM25Index` with `path_token_cache`), `indexer.py` (orchestration + `bm25_index.pkl` pre-warming), and `vector_index.py` (`SemanticEmbedder` + `VectorIndex`).
 * **Retrieval (`src/retrieval/`):** `search.py` (BM25 + coverage, path/stem/dir boosts, NL/code intent weighting), `hybrid.py` (rerank-first normalized blending and RRF), `reranker.py` (optional `CrossEncoderReranker`), `query_expansion.py` (`QueryExpander`), and `cache.py` (`IndexCache` + `QueryCache`).
 * **Generation (`src/generation/`):** `prompts.py` (bounded context assembly with ghost-edit/binary guards), `registry.py` (`LLMRegistry` cascade), `generator.py` (`LocalGenerator` for `Qwen/Qwen3-0.6B` with `<think>` handling), and `gemini_generator.py` (`GeminiGenerator` via `google-genai`).
-* **Batch & Web (`src/dataset_runner.py`, `src/api/`):** Batch dataset runner (`run_search_dataset`, `run_answer_dataset`) and FastAPI/Uvicorn server (`src/api/server.py`) with interactive Web UI (`src/api/static/index.html`).
+* **Batch, Evaluation & Web (`src/dataset_runner.py`, `src/evaluator.py`, `src/api/`):** Batch dataset runner (`run_search_dataset`, `run_answer_dataset`), local `Recall@k` evaluator (`evaluate_search_results`, `compute_span_iou`), and FastAPI/Uvicorn server (`src/api/server.py`) with interactive Web UI (`src/api/static/index.html`).
 
 ### Technical Stack
 
@@ -268,6 +268,76 @@ uv run python -m src answer_dataset \
   --save_directory=data/output/search_results/UnansweredQuestions \
   --model=gemini-3.8-flash
 ```
+
+* **Built-in Retrieval Evaluation (`src/evaluator.py`, `evaluate` command):**
+
+  *Evaluate Options:* `--student_search_results_path: str`, `--dataset_path: str`, `--k: int | None = None`, `--iou_threshold: float = 0.05`
+
+  ```bash
+  uv run python -m src evaluate \
+    --student_search_results_path=data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+    --dataset_path=data/datasets/AnsweredQuestions/dataset_docs_public.json
+
+  uv run python -m src evaluate \
+    --student_search_results_path=data/output/search_results/UnansweredQuestions/dataset_code_public.json \
+    --dataset_path=data/datasets/AnsweredQuestions/dataset_code_public.json
+  ```
+
+* **Sample Output (`evaluate`):**
+
+  *For documents (`100` questions):*
+  ```text
+  Evaluating Recall@k: 100%|███████████████| 100/100 [00:00<00:00, 142421.19it/s]
+  Evaluation Results
+  ========================================
+  Recall@1: 0.690  Recall@3: 0.840  Recall@5: 0.850  Recall@10: 0.910
+  ```
+
+  *For code (`99` questions):*
+  ```text
+  Evaluating Recall@k: 100%|██████████████████| 99/99 [00:00<00:00, 59591.86it/s]
+  Evaluation Results
+  ========================================
+  Recall@1: 0.556  Recall@3: 0.727  Recall@5: 0.818  Recall@10: 0.869
+  ```
+
+* **What the Scores Mean:**
+  * Each metric **`Recall@k`** is the mean across all ground-truth questions of the fraction of a question's reference `sources` matched within the top-$k$ `retrieved_sources`.
+  * A ground-truth source counts as **matched** when at least one retrieved chunk in the top-$k$ has the **exact same `file_path`** and a character-span Intersection over Union (**IoU**) $\ge 0.05$ (configurable via `--iou_threshold`).
+  * For example, `Recall@5: 0.850` on docs means **85.0%** of ground-truth source spans were retrieved in the top 5 results (exceeding the mandatory `0.80` docs threshold), and `Recall@5: 0.818` on code means **81.8%** were retrieved in the top 5 (exceeding the mandatory `0.50` code threshold).
+  * `Recall@1` reflects top-1 precision (how often the very first result hits the right span), while `Recall@3`, `Recall@5`, and `Recall@10` show how retrieval improves as more candidates are passed to context assembly.
+
+  * **IoU Threshold vs. Recall@k Performance**
+
+        Typical production span-matching thresholds are:
+
+            * 0.05 is unusually lenient and mainly useful for exploratory debugging.
+            * 0.30–0.50 is a reasonable starting range.
+            * 0.50 is often the conventional default.
+            * 0.80 is suitable when spans must align closely.
+            * 1.00 requires identical start/end offsets and is often too strict for independently chunked systems.
+
+    **Test results on dataset_docs_public with different iou_thresholds**
+    - Test results on dataset_docs_public with iou_threshold >= 0.05:
+    *Recall@1: 0.690  Recall@3: 0.840  Recall@5: 0.850  Recall@10: 0.910*
+
+    - Test results on dataset_docs_public with iou_threshold >= 0.50:
+    *Recall@1: 0.520  Recall@3: 0.640  Recall@5: 0.680  Recall@10: 0.700*
+
+    - Test results on dataset_docs_public with iou_threshold >= 0.80:
+    *Recall@1: 0.410  Recall@3: 0.510  Recall@5: 0.530  Recall@10: 0.540*
+
+    **Test results on dataset_codes_public with different iou_thresholds**
+    - Test results on dataset_code_public with iou_threshold >= 0.05:
+    *Recall@1: 0.556  Recall@3: 0.727  Recall@5: 0.818  Recall@10: 0.869*
+
+    - Test results on dataset_code_public with iou_threshold >= 0.50:
+    *Recall@1: 0.212  Recall@3: 0.263  Recall@5: 0.273  Recall@10: 0.293*
+
+    - Test results on dataset_code_public with iou_threshold >= 0.80:
+    *Recall@1: 0.010  Recall@3: 0.020  Recall@5: 0.020  Recall@10: 0.030*
+
+---
 
 * **42 Retrieval Evaluation (`moulinette-ubuntu`):**
   ```bash
@@ -494,12 +564,16 @@ uv run python -m src answer \
   --model=gemini-3.8-flash \
   --verbose=True
 
-# 3. Batch evaluation with moulinette-ubuntu
+# 3. Local & official batch evaluation
 uv run python -m src search_dataset \
   --dataset_path=data/datasets/UnansweredQuestions/dataset_docs_public.json \
   --k=10 \
   --save_directory=data/output/search_results/UnansweredQuestions \
   --hybrid=True
+
+uv run python -m src evaluate \
+  --student_search_results_path=data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+  --dataset_path=data/datasets/AnsweredQuestions/dataset_docs_public.json
 
 ./moulinette-ubuntu evaluate_student_search_results \
   data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
