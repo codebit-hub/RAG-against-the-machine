@@ -886,7 +886,7 @@ class Fire_CLI:
         student_search_results_path: str | None = None,
         dataset_path: str | None = None,
         k: int | str | None = None,
-        iou_threshold: float | str = 0.05,
+        iou_threshold: float | str | None = None,
     ) -> None:
         """Report recall@k for search results against ground truth."""
 
@@ -912,23 +912,27 @@ class Fire_CLI:
             if valid_k is None:
                 return
 
-        try:
-            if isinstance(iou_threshold, bool):
-                raise ValueError("bool is not a valid float")
-            threshold = float(iou_threshold)
-        except (ValueError, TypeError):
-            self._warn(
-                "'iou_threshold' must be a float in [0.0, 1.0]. "
-                "Using default (0.05)."
-            )
-            threshold = 0.05
+        default_iou = float(self.cfg.get("iou_threshold"))
+        if iou_threshold is None:
+            threshold = default_iou
+        else:
+            try:
+                if isinstance(iou_threshold, bool):
+                    raise ValueError("bool is not a valid float")
+                threshold = float(iou_threshold)
+            except (ValueError, TypeError):
+                self._warn(
+                    "'iou_threshold' must be a float in [0.0, 1.0]. "
+                    f"Using default ({default_iou})."
+                )
+                threshold = default_iou
 
-        if threshold < 0.0 or threshold > 1.0:
-            self._warn(
-                f"'iou_threshold' {threshold} out of [0.0, 1.0]. "
-                "Using default (0.05)."
-            )
-            threshold = 0.05
+            if not (0.0 <= threshold <= 1.0):
+                self._warn(
+                    f"'iou_threshold' {threshold} out of [0.0, 1.0]. "
+                    f"Using default ({default_iou})."
+                )
+                threshold = default_iou
 
         scores = evaluate_search_results(
             results_path=res_path,

@@ -48,6 +48,7 @@
     // temperature controls randomness (0.0 to 1.0)
     // memory mapping (CPU/VCPU/auto): only auto
     // dtype (precision): only auto
+    // iou_threshold: minimum span IoU for recall@k matching (0.0 to 1.0)
     "default_model": "local",
     "model_id": "Qwen/Qwen3-0.6B",
     "embed_model_name": "sentence-transformers/all-MiniLM-L6-v2",
@@ -55,5 +56,6 @@
     "max_new_tokens": 1024,
     "temperature": 0.1,
     "device_map": "auto",
-    "dtype": "auto"
+    "dtype": "auto",
+    "iou_threshold": 0.05
 }

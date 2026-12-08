@@ -42,7 +42,8 @@ class ConfigManager:
             "max_new_tokens": 512,
             "temperature": 0.1,
             "device_map": "auto",
-            "dtype": "auto"
+            "dtype": "auto",
+            "iou_threshold": 0.05
         }
 
         self._config: dict[str, Any] = copy.deepcopy(self._defaults)
@@ -480,6 +481,24 @@ class ConfigManager:
                     self._config[key] = self._defaults[key]
                 else:
                     self._config[key] = value
+
+            elif key == "iou_threshold":
+                if (
+                    not isinstance(value, (int, float))
+                    or isinstance(value, bool)
+                ):
+                    self._warn(
+                        "'iou_threshold' must be numeric. Using default."
+                    )
+                    self._config[key] = self._defaults[key]
+                elif not (0.0 <= float(value) <= 1.0):
+                    self._warn(
+                        "'iou_threshold' must be between 0.0 and 1.0. "
+                        "Using default."
+                    )
+                    self._config[key] = self._defaults[key]
+                else:
+                    self._config[key] = float(value)
 
             else:
                 self._config[key] = value

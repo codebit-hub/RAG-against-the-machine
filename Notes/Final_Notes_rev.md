@@ -647,19 +647,6 @@ Using a larger threshold is stricter:
 Thus, BM25/cosine/reranking controls retrieval ranking, while IoU controls ground-truth matching and Recall@k measures how many distinct ground-truth spans are covered.
 
 
-
-== evalutator
-== evaluator testing
-!!! add into config.json and config.py iou_threshold default value and connect it with evaluate() in main.py
-== turn off model thinking
-== test model without thinking
-== README update
-!!! Project image
-!!! Project post
-!!! Linkedin post
-
-
-
 ---
 
 ### 1. Normal Cases
@@ -779,3 +766,15 @@ To get the **File Explorer (left) + Editor (middle) + Chat (right)** layout:
 
 2. **Optional check inside the Antigravity 2.0 app**
    - If you stay in the desktop app and notice code diffs or developer panels are missing, open **Settings** (`Ctrl+,` on Linux/Windows or `Cmd+,` on macOS) → **General** → **Interface Layout** and ensure it is set to **Software Engineering** (rather than **Knowledge Work**, on v2.30.0+ with personal Google Accounts).
+
+
+
+== evalutator
+== evaluator testing
+== add into config.json and config.py iou_threshold default value and connect it with evaluate() in main.py
+== turn off model thinking
+== test model without thinking
+== README update
+!!! Project image
+!!! Project post
+!!! Linkedin post
