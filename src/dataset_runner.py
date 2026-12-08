@@ -147,7 +147,7 @@ def run_search_dataset(
     lexical_weight = float(cfg.get("lexical_weight"))
     semantic_weight = round(1.0 - lexical_weight, 4)
     hybrid_method = str(cfg.get("hybrid_method"))
-    # FIX: Lazy-import optional query expansion, reranker, and hybrid search.
+    # Lazy-import optional query expansion, reranker, and hybrid search.
     expander: Any = None
     if expand_query:
         from src.retrieval.query_expansion import QueryExpander

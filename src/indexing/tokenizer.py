@@ -61,7 +61,7 @@ def _light_stem(word: str) -> str:
 
     if len(word) < 5 or not word.isalpha():
         return word
-    # FIX: Strip plural -s before -ing/-ed so 'embeddings' matches 'embed'.
+    # Strip plural -s before -ing/-ed so 'embeddings' matches 'embed'.
     if (
         len(word) >= 6
         and word.endswith("s")

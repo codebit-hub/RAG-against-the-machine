@@ -152,7 +152,7 @@ def search_bm25(
     # 0.000001 prevents idf becoming negative or zero; used later in division
     safe_max_idf = max(max_q_idf, 1e-6)
 
-    # FIX4: Lazily attach per-index path token cache (no globals).
+    # Lazily attach per-index path token cache (no globals).
     path_token_cache = getattr(index, "path_token_cache", None)
     if path_token_cache is None:
         path_token_cache = {}
@@ -178,7 +178,7 @@ def search_bm25(
         ):
             scores[chunk_id] *= 0.65
 
-        # FIX2: Stronger NL-query docs/code weighting so docs are not
+        # Stronger NL-query docs/code weighting so docs are not
         # drowned out by high-TF Python implementation files.
         if is_nl_query:
             if "/.buildkite/" in file_path or file_path.startswith(
@@ -196,7 +196,7 @@ def search_bm25(
             ):
                 scores[chunk_id] *= 0.85
 
-        # FIX: Use cached stem and directory-path tokens per file_path.
+        # Use cached stem and directory-path tokens per file_path.
         stem_tokens, dir_tokens = _get_path_tokens(file_path, path_token_cache)
 
         # & - intersection operator returns match in both sets

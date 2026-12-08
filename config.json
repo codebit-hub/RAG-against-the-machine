@@ -30,7 +30,6 @@
     // hybrid_method: "blend" (rerank-first) or "rrf" (reciprocal rank fusion)
     "default_top_k": 5,
     "bm25_k1": 1.5,
-    // FIX2: Raise bm25_b from 0.45 to 0.65 so short doc pages compete better.
     "bm25_b": 0.65,
     "semantic": false,
     "hybrid": false,

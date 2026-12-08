@@ -23,7 +23,7 @@ from src.evaluator import evaluate_search_results
 from src.generation.prompts import build_context_string, ContextBuildError
 from src.retrieval.cache import IndexCache, QueryCache
 
-# FIX: Defer torch/transformers-backed imports to TYPE_CHECKING so mandatory
+# Defer torch/transformers-backed imports to TYPE_CHECKING so mandatory
 # BM25-only CLI invocations have fast cold start.
 if TYPE_CHECKING:
     from src.indexing.vector_index import SemanticEmbedder, VectorIndex
@@ -374,7 +374,7 @@ class Fire_CLI:
     ) -> "tuple[VectorIndex, SemanticEmbedder] | None":
         """Load VectorIndex and SemanticEmbedder"""
 
-        # FIX: Lazy-import semantic stack only when hybrid/semantic is active.
+        # Lazy-import semantic stack only when hybrid/semantic is active.
         from src.indexing.vector_index import (
             SemanticEmbedder,
             VectorIndex,
@@ -496,7 +496,7 @@ class Fire_CLI:
 
         # Expands query if expand=True
         if use_expand:
-            # FIX: Lazy-import QueryExpander only when expand=True.
+            # Lazy-import QueryExpander only when expand=True.
             from src.retrieval.query_expansion import QueryExpander
 
             search_query = QueryExpander().expand(query_str)
@@ -536,7 +536,7 @@ class Fire_CLI:
                     else None
                 )
                 if semantic_pair is not None:
-                    # FIX: Lazy-import search_hybrid only when hybrid=True.
+                    # Lazy-import search_hybrid only when hybrid=True.
                     from src.retrieval.hybrid import search_hybrid
 
                     v_index, embedder = semantic_pair
@@ -558,7 +558,7 @@ class Fire_CLI:
                         search_query, bm25_index, top_k=fetch_k, k1=k1, b=b
                     )
                 if use_rerank and results:
-                    # FIX: Lazy-import CrossEncoderReranker only when needed.
+                    # Lazy-import CrossEncoderReranker only when needed.
                     from src.retrieval.reranker import CrossEncoderReranker
 
                     results = CrossEncoderReranker().rerank(
@@ -716,7 +716,7 @@ class Fire_CLI:
         print(f"Searching index for top {top_k} contexts...")
 
         if use_expand:
-            # FIX: Lazy-import QueryExpander only when expand=True.
+            # Lazy-import QueryExpander only when expand=True.
             from src.retrieval.query_expansion import QueryExpander
 
             search_q = QueryExpander().expand(query_str)
@@ -733,7 +733,7 @@ class Fire_CLI:
             self._load_semantic(idx_dir) if use_hybrid else None
         )
         if semantic_pair is not None:
-            # FIX: Lazy-import search_hybrid only when hybrid=True.
+            # Lazy-import search_hybrid only when hybrid=True.
             from src.retrieval.hybrid import search_hybrid
 
             v_index, embedder = semantic_pair
@@ -755,7 +755,7 @@ class Fire_CLI:
             )
 
         if use_rerank and hits:
-            # FIX: Lazy-import CrossEncoderReranker only when rerank=True.
+            # Lazy-import CrossEncoderReranker only when rerank=True.
             from src.retrieval.reranker import CrossEncoderReranker
 
             hits = CrossEncoderReranker().rerank(

@@ -301,7 +301,7 @@ def chunk_text(
 
     if ext == ".py":
         boundaries = chunk_python(text, max_size, overlap, config=cfg)
-    # FIX: Route .rst documentation files through section-aware chunker.
+    # Route .rst documentation files through section-aware chunker.
     elif ext in {".md", ".rst"}:
         boundaries = chunk_markdown(text, max_size, overlap, config=cfg)
     else:

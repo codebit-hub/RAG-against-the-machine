@@ -1,3 +1,20 @@
+<div align="center">
+
+[![Completed](https://img.shields.io/badge/Completed-6.12.2026-4CAF50?style=for-the-badge)](#)
+[![Grade](https://img.shields.io/badge/Grade-125%25%2F100%25-FF9800?style=for-the-badge)](#)
+[![Linux](https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black)](#)
+
+[![uv](https://img.shields.io/badge/uv-DE5FE9?style=for-the-badge)](#)
+[![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)](#)
+[![Fire CLI](https://img.shields.io/badge/Fire-CLI-E53935?style=for-the-badge)](#)
+
+[![Regex](https://img.shields.io/badge/Regex-6C3FC0?style=for-the-badge)](#)
+[![FastAPI](https://img.shields.io/badge/FastAPI-Uvicorn-009688?style=for-the-badge&logo=fastapi&logoColor=white)](#)
+[![AI](https://img.shields.io/badge/Qwen3%20%2F%20Google--genai-4285F4?style=for-the-badge&logo=google&logoColor=white)](#)
+[![Pydantic](https://img.shields.io/badge/Pydantic-E92063?style=for-the-badge&logo=pydantic&logoColor=white)](#)
+
+</div>
+
 *This project has been created as part of the 42 curriculum by dporhomo.*
 
 # RAG-against-the-machine
